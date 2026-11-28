@@ -6,6 +6,13 @@
 <title>앱서랍</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="robots" content="noindex, nofollow">
+<!-- 아이폰·아이패드 "홈 화면에 추가" 아이콘과 이름 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="앱서랍">
+<meta name="theme-color" content="#0b6e5f">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Do+Hyeon&display=swap">
@@ -171,10 +178,24 @@
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); z-index: 60; padding: .75rem 1.1rem; border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); max-width: calc(100% - 32px); font-weight: 600; }
   .toast.error { background: var(--danger); color: #fff; }
   @media (prefers-reduced-motion: no-preference) { .card, .fav { transition: border-color .15s; } }
+
+  /* 불러오는 중 표시 */
+  .spinner { width: 40px; height: 40px; border-radius: 999px; border: 4px solid var(--surface-2); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 </style>
 </head>
 <body>
   <!-- 화면 1: 잠금 화면 (비밀번호 만들기 / 입력) -->
+  <!-- 화면 0: 처음 여는 동안 -->
+  <section id="loadingView" class="wrap lock-wrap" aria-live="polite">
+    <div class="flex flex-col items-center gap-3" style="text-align:center">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="logo" style="font-size:1.4rem">앱서랍</p>
+      <p id="loadingMsg" class="muted">서랍 여는 중...</p>
+    </div>
+  </section>
+
   <section id="lockView" class="wrap lock-wrap" hidden></section>
 
   <!-- 화면 2: 홈 -->

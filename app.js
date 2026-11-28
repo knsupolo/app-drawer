@@ -1,6 +1,7 @@
 /**
  * 앱서랍 — 내 바이브코딩 앱 관리 웹앱 (app.js)
  * 3단계: 구글 시트 연결. CONFIG.GAS_URL에 내 GAS 웹앱 주소를 넣으면 시트와 연결된다.
+ * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
  * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
  * 섹션 구조: CONFIG / STATE / UTIL / API / RENDER / EVENTS
@@ -9,7 +10,7 @@
 /** ===== CONFIG ===== */
 const CONFIG = {
   DEMO: false,                         // true: 가짜 데이터 체험 / false: 실제 서버 연결
-  GAS_URL: 'https://script.google.com/macros/s/AKfycbyV17nBKUXnqyUhorsWwFn_dE09Eb8GJr8kae9FZ6qHfhWRQPJDsdZYLyibMhVCjvLB/exec',                         // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
+  GAS_URL: 'https://script.google.com/macros/s/AKfycbyV17nBKUXnqyUhorsWwFn_dE09Eb8GJr8kae9FZ6qHfhWRQPJDsdZYLyibMhVCjvLB/exec', // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
   TOKEN_KEY: 'appdrawer_session',      // "이 기기 기억"을 켰을 때 입장권을 보관하는 칸 이름 (비밀번호 자체는 저장 안 함)
   TIMEOUT: 30000,                      // 일반 요청 30초
   CATEGORIES: ['업무', '개인', '공유'],
@@ -18,6 +19,8 @@ const CONFIG = {
   MADE_WITH: ['Claude', '제미나이', '기타'],
   COLORS: ['#0b6e5f', '#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#475569'],
   RECENT_COUNT: 5,
+  REFRESH_AFTER: 60000,                // 다른 탭·앱에 갔다 오면, 1분 넘게 지났을 때 목록 새로 받기
+  SLOW_HINT_AFTER: 5000,               // 5초 넘게 걸리면 "서버 깨우는 중" 안내
   MIN_PASSWORD: 6,
 };
 
@@ -30,6 +33,7 @@ const STATE = {
   tag: '',              // 선택한 태그
   onlyIssues: false,    // 점검 필요한 앱만 보기
   openMenuId: '',       // 열려 있는 점 메뉴
+  loadedAt: 0,          // 마지막으로 목록을 받아 온 시각
 };
 
 /** ===== UTIL: 공통 도구 ===== */
@@ -217,12 +221,14 @@ async function api(action, payload = {}) {
 
 async function loadApps() {
   STATE.apps = await api('listApps', { includeArchived: true });
+  STATE.loadedAt = Date.now();
 }
 
 /** ===== RENDER: 화면 그리기 ===== */
 const $ = id => document.getElementById(id);
 
 function showView(name) {
+  $('loadingView').hidden = name !== 'loading';
   $('lockView').hidden = name !== 'lock';
   $('homeView').hidden = name !== 'home';
 }
@@ -499,6 +505,20 @@ function openSettings() {
 // 첫 실행: 비밀번호가 만들어져 있는지 확인 → 잠금 화면 또는 홈
 async function boot() {
   STATE.token = getSetting(CONFIG.TOKEN_KEY);
+  showView('loading');
+  $('loadingMsg').textContent = '서랍 여는 중...';
+  // 구글 서버는 한동안 안 쓰면 잠들어서 첫 응답이 느릴 수 있음 → 안내 문구
+  const slowTimer = setTimeout(() => {
+    $('loadingMsg').textContent = '서버를 깨우는 중이에요. 처음엔 10초쯤 걸릴 수 있어요.';
+  }, CONFIG.SLOW_HINT_AFTER);
+  try {
+    await bootInner();
+  } finally {
+    clearTimeout(slowTimer);
+  }
+}
+
+async function bootInner() {
   try {
     const status = await api('authStatus');
     if (!status.hasPassword) return renderLock('setup');
@@ -702,6 +722,19 @@ $('searchInput').addEventListener('input', e => {
     $('searchInput').focus();
   }, 200);
 });
+
+// 다른 탭·앱에 다녀오면 목록 새로 받기 (다른 기기에서 고친 내용 반영)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!STATE.token || $('homeView').hidden || $('modalRoot').innerHTML) return;
+  if (Date.now() - STATE.loadedAt < CONFIG.REFRESH_AFTER) return;
+  try { await loadApps(); if (!$('modalRoot').innerHTML) renderHome(); }
+  catch (err) { if (err.code === 'AUTH') handleError(err); /* 그 밖의 오류는 조용히 넘김: 기존 목록 유지 */ }
+});
+
+// 인터넷 연결이 끊기거나 다시 연결될 때 알려 주기
+window.addEventListener('offline', () => showToast('인터넷 연결이 끊겼어요. 저장은 연결된 뒤에 해 주세요.', 'error'));
+window.addEventListener('online', () => showToast('다시 연결됐어요.'));
 
 // Esc 키로 창·메뉴 닫기
 document.addEventListener('keydown', e => {
