@@ -9,7 +9,7 @@
 /** ===== CONFIG ===== */
 const CONFIG = {
   DEMO: false,                         // true: 가짜 데이터 체험 / false: 실제 서버 연결
-  GAS_URL: 'https://script.google.com/macros/s/AKfycbyV17nBKUXnqyUhorsWwFn_dE09Eb8GJr8kae9FZ6qHfhWRQPJDsdZYLyibMhVCjvLB/exec',                         // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
+  GAS_URL: 'https://script.google.com/macros/library/d/16u0zvNDbRCiiIJmgzjAn8w6GdaPACwI5SfugwpKPcvsIKPTVpsd8-eXC/2',                         // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
   TOKEN_KEY: 'appdrawer_session',      // "이 기기 기억"을 켰을 때 입장권을 보관하는 칸 이름 (비밀번호 자체는 저장 안 함)
   TIMEOUT: 30000,                      // 일반 요청 30초
   CATEGORIES: ['업무', '개인', '공유'],
