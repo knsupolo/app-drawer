@@ -2,6 +2,7 @@
  * 앱서랍 — 내 바이브코딩 앱 관리 웹앱 (app.js)
  * 3단계: 구글 시트 연결. CONFIG.GAS_URL에 내 GAS 웹앱 주소를 넣으면 시트와 연결된다.
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
+ * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
  * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
  * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
  * 섹션 구조: CONFIG / STATE / UTIL / API / RENDER / EVENTS
@@ -13,7 +14,14 @@ const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbyV17nBKUXnqyUhorsWwFn_dE09Eb8GJr8kae9FZ6qHfhWRQPJDsdZYLyibMhVCjvLB/exec', // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
   TOKEN_KEY: 'appdrawer_session',      // "이 기기 기억"을 켰을 때 입장권을 보관하는 칸 이름 (비밀번호 자체는 저장 안 함)
   TIMEOUT: 30000,                      // 일반 요청 30초
-  CATEGORIES: ['업무', '개인', '공유'],
+  CATEGORIES: ['개인', '업무', '공유'],
+  // 대분류별 세부 분류 기본 목록 (여기에 글자를 추가하면 바로 선택지가 늘어남)
+  // 앱을 저장할 때 "직접 입력"한 세부 분류도 자동으로 선택지에 함께 나온다.
+  SUBCATEGORIES: {
+    '개인': ['생활', '포토', '엔터테인먼트'],
+    '업무': ['학교행정', '체육', '담임'],
+    '공유': ['공유 예정', '공유 중'],
+  },
   STAGES: ['기획', '1단계 UI', '2단계 로직', '3단계 연동', '4단계 AI', '5단계 마무리', '운영 중'],
   SECURITY: ['잠금 적용', '잠금 대기', '위험', '해당 없음'],
   MADE_WITH: ['Claude', '제미나이', '기타'],
@@ -29,7 +37,8 @@ const STATE = {
   token: '',            // 서버가 준 입장권(세션 토큰). 비밀번호 원문은 보관하지 않음
   apps: [],             // 서버에서 받은 앱 목록 (원본은 시트)
   query: '',            // 검색어
-  category: '전체',     // 분류 탭
+  category: '전체',     // 대분류 탭
+  sub: '',              // 세부 분류 ('' = 전체)
   tag: '',              // 선택한 태그
   onlyIssues: false,    // 점검 필요한 앱만 보기
   openMenuId: '',       // 열려 있는 점 메뉴
@@ -129,17 +138,32 @@ function needsCheck(app) {
   return app.securityStatus === '잠금 대기' || app.securityStatus === '위험';
 }
 
+// 대분류 하나의 세부 분류 목록 = 기본 목록 + 실제 앱에 쓰인 세부 분류 (중복 없이)
+function subOptions(category) {
+  const base = (CONFIG.SUBCATEGORIES[category] || []).slice();
+  STATE.apps.forEach(a => {
+    const s = String(a.subCategory || '').trim();
+    if (a.category === category && s && !base.includes(s)) base.push(s);
+  });
+  return base;
+}
+
+// 카드에 보일 분류 이름: "개인 · 포토"
+function categoryLabel(app) {
+  return app.subCategory ? app.category + ' · ' + app.subCategory : app.category;
+}
+
 /** ===== DEMO: 체험용 가짜 서버 (3단계에서 실제 GAS로 바뀜) ===== */
 const DEMO_DB = {
   passwordSet: false,
   password: '',
   apps: [
-    { name: '스키 시즌 정복', repoName: 'ski-season-2627', url: 'https://knsupolo.github.io/ski-season-2627', repoUrl: 'https://github.com/knsupolo/ski-season-2627', category: '공유', description: '가족 스키 일정·지출·일기·시즌권 관리', icon: '⛷️', color: '#2563eb', tags: '스키, 가족', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '가족 비밀번호 잠금 적용, 서버 주소 고정', favorite: true, sortOrder: 1, lastOpenedAt: -2 },
-    { name: '마인드로그', repoName: 'mindlog', url: 'https://knsupolo.github.io/mindlog', repoUrl: 'https://github.com/knsupolo/mindlog', category: '개인', description: '사진과 키워드로 AI 일기 쓰기', icon: '📔', color: '#7c3aed', tags: '일기, AI', stage: '운영 중', securityStatus: '잠금 대기', madeWith: '제미나이', note: '서버 잠금 적용 순서 다음', favorite: true, sortOrder: 2, lastOpenedAt: -26 },
-    { name: '포토이스트 Pro', repoName: 'photobooth', url: 'https://knsupolo.github.io/photobooth', repoUrl: 'https://github.com/knsupolo/photobooth', category: '공유', description: '아이패드 포토부스, 사진 QR 다운로드', icon: '📸', color: '#db2777', tags: '사진, 행사', stage: '운영 중', securityStatus: '잠금 대기', madeWith: '제미나이', note: '운영자 잠금(기기 기억) 예정', favorite: false, sortOrder: 3, lastOpenedAt: -200 },
-    { name: '포토이스트 스튜디오', repoName: 'photoist-studio', url: 'https://knsupolo.github.io/photoist-studio', repoUrl: 'https://github.com/knsupolo/photoist-studio', category: '공유', description: '회원제 포토 스튜디오·갤러리', icon: '🖼️', color: '#ea580c', tags: '사진, 회원', stage: '운영 중', securityStatus: '위험', madeWith: '제미나이', note: '관리자 계정이 코드에 보임, 재설계 필요', favorite: false, sortOrder: 4, lastOpenedAt: null },
-    { name: '스키앨범', repoName: '', url: 'https://knsupolo.github.io/ski-album', repoUrl: '', category: '공유', description: '가족 스키 날 사진·영상·기록 앨범', icon: '🏔️', color: '#0b6e5f', tags: '스키, 가족, 사진', stage: '기획', securityStatus: '해당 없음', madeWith: 'Claude', note: '드라이브 직접 업로드 + 웹앱 색인 구조 확정', favorite: false, sortOrder: 5, lastOpenedAt: null },
-    { name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', description: '내 바이브코딩 앱 목록·검색·바로가기', icon: '🗄️', color: '#475569', tags: '관리', stage: '2단계 로직', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 6, lastOpenedAt: -1 },
+    { name: '스키 시즌 정복', repoName: 'ski-season-2627', url: 'https://knsupolo.github.io/ski-season-2627', repoUrl: 'https://github.com/knsupolo/ski-season-2627', category: '개인', subCategory: '생활', description: '가족 스키 일정·지출·일기·시즌권 관리', icon: '⛷️', color: '#2563eb', tags: '스키, 가족', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '가족 비밀번호 잠금 적용', favorite: true, sortOrder: 1, lastOpenedAt: -2 },
+    { name: '마인드로그', repoName: 'mindlog', url: 'https://knsupolo.github.io/mindlog', repoUrl: 'https://github.com/knsupolo/mindlog', category: '개인', subCategory: '생활', description: '사진과 키워드로 AI 일기 쓰기', icon: '📔', color: '#7c3aed', tags: '일기, AI', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: true, sortOrder: 2, lastOpenedAt: -26 },
+    { name: '포토이스트 Pro', repoName: 'photobooth', url: 'https://knsupolo.github.io/photobooth', repoUrl: 'https://github.com/knsupolo/photobooth', category: '개인', subCategory: '포토', description: '아이패드 포토부스, 사진 QR 다운로드', icon: '📸', color: '#db2777', tags: '사진, 행사', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 3, lastOpenedAt: -200 },
+    { name: '포토이스트 스튜디오', repoName: 'photoist-studio', url: 'https://knsupolo.github.io/photoist-studio', repoUrl: 'https://github.com/knsupolo/photoist-studio', category: '개인', subCategory: '포토', description: '포토 스튜디오·갤러리', icon: '🖼️', color: '#ea580c', tags: '사진', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 4, lastOpenedAt: null },
+    { name: '스키앨범', repoName: '', url: 'https://knsupolo.github.io/ski-album', repoUrl: '', category: '개인', subCategory: '포토', description: '가족 스키 날 사진·영상·기록 앨범', icon: '🏔️', color: '#0b6e5f', tags: '스키, 가족, 사진', stage: '기획', securityStatus: '해당 없음', madeWith: 'Claude', note: '', favorite: false, sortOrder: 5, lastOpenedAt: null },
+    { name: '수행평가입력기', repoName: '', url: 'https://script.google.com/macros/s/예시/exec', repoUrl: '', category: '업무', subCategory: '체육', description: '체육 수행평가 입력', icon: '🏃', color: '#dc2626', tags: '학교, 체육, 수행평가', stage: '운영 중', securityStatus: '잠금 대기', madeWith: '제미나이', note: '', favorite: false, sortOrder: 6, lastOpenedAt: -5 },
   ].map(a => {
     // lastOpenedAt 숫자 = "지금부터 몇 시간 전"을 날짜로 바꿈 (예시용)
     const now = new Date().toISOString();
@@ -148,7 +172,7 @@ const DEMO_DB = {
     });
   }),
 };
-DEMO_DB.apps.push({ id: uuid(), name: '수행평가 입력기', repoName: 'PETool', url: 'https://knsupolo.github.io/PETool', repoUrl: '', category: '업무', description: '체육 수행평가 입력 (저장소 삭제함)', icon: '🏃', color: '#dc2626', tags: '체육, 수행평가', stage: '기획', securityStatus: '해당 없음', madeWith: '기타', note: '학생 정보 노출로 2026-11-27 삭제', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
+DEMO_DB.apps.push({ id: uuid(), name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
 
 function demoApi(action, token, payload) {
   const db = DEMO_DB;
@@ -284,7 +308,7 @@ function iconTile(app, cls = 'card-icon') {
 function badges(app) {
   const sec = app.securityStatus || '해당 없음';
   return `<div class="badges">
-    <span class="badge">${escapeHtml(app.category)}</span>
+    <span class="badge">${escapeHtml(categoryLabel(app))}</span>
     <span class="badge">${escapeHtml(app.stage)}</span>
     ${sec !== '해당 없음' ? `<span class="badge ${securityClass(sec)}">${escapeHtml(sec)}</span>` : ''}
   </div>`;
@@ -340,9 +364,10 @@ function filteredApps() {
   return STATE.apps
     .filter(a => !a.archived)
     .filter(a => STATE.category === '전체' || a.category === STATE.category)
+    .filter(a => !STATE.sub || String(a.subCategory || '') === STATE.sub)
     .filter(a => !STATE.tag || splitTags(a.tags).includes(STATE.tag))
     .filter(a => !STATE.onlyIssues || needsCheck(a))
-    .filter(a => !q || [a.name, a.repoName, a.description, a.tags, a.note].join(' ').toLowerCase().includes(q))
+    .filter(a => !q || [a.name, a.repoName, a.description, a.tags, a.note, a.category, a.subCategory].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (Number(a.sortOrder) || 999) - (Number(b.sortOrder) || 999) || String(a.name).localeCompare(b.name, 'ko'));
 }
 
@@ -357,6 +382,23 @@ function renderHome() {
     const n = c === '전체' ? active.length : active.filter(a => a.category === c).length;
     return `<button class="tab" type="button" data-cat="${c}" aria-pressed="${STATE.category === c}">${c} <span class="num muted">${n}</span></button>`;
   }).join('');
+
+  // 세부 분류 칩: 대분류를 고르면 그 아래에 나옴 (앱이 0개인 세부 분류도 보여 줌)
+  const subBox = $('subTabs');
+  if (STATE.category === '전체') {
+    subBox.hidden = true; subBox.innerHTML = '';
+  } else {
+    const inCat = active.filter(a => a.category === STATE.category);
+    const noSub = inCat.filter(a => !a.subCategory).length;
+    const chips = [`<button class="chip" type="button" data-sub="" aria-pressed="${STATE.sub === ''}">전체 <span class="num">${inCat.length}</span></button>`]
+      .concat(subOptions(STATE.category).map(s => {
+        const n = inCat.filter(a => a.subCategory === s).length;
+        return `<button class="chip" type="button" data-sub="${escapeHtml(s)}" aria-pressed="${STATE.sub === s}">${escapeHtml(s)} <span class="num">${n}</span></button>`;
+      }));
+    if (noSub) chips.push(`<span class="muted text-sm" style="align-self:center">세부 분류 없음 ${noSub}개</span>`);
+    subBox.innerHTML = chips.join('');
+    subBox.hidden = false;
+  }
 
   // 점검 필요 알림
   $('alertBox').innerHTML = issues.length
@@ -377,7 +419,7 @@ function renderHome() {
 
   // 본문 섹션
   const list = filteredApps();
-  const filtering = STATE.query || STATE.category !== '전체' || STATE.tag || STATE.onlyIssues;
+  const filtering = STATE.query || STATE.category !== '전체' || STATE.sub || STATE.tag || STATE.onlyIssues;
   let html = '';
 
   if (!active.length) {
@@ -435,9 +477,16 @@ function segHtml(name, options, value) {
     `<button type="button" data-value="${escapeHtml(o)}" aria-pressed="${o === value}">${escapeHtml(o)}</button>`).join('')}</div>`;
 }
 
+// 세부 분류 선택 버튼 (대분류가 바뀌면 다시 그림)
+function subSegHtml(category, value) {
+  return segHtml('subCategory', subOptions(category), value);
+}
+
 function openEditor(id) {
   const app = id ? STATE.apps.find(a => a.id === id) : null;
-  const v = app || { name: '', url: '', repoName: '', repoUrl: '', category: '업무', description: '', icon: '📦', color: CONFIG.COLORS[0], tags: '', stage: '기획', securityStatus: '잠금 적용', madeWith: 'Claude', note: '' };
+  // 새 앱은 지금 보고 있는 분류로 미리 골라 둠
+  const startCat = CONFIG.CATEGORIES.includes(STATE.category) ? STATE.category : '개인';
+  const v = app || { name: '', url: '', repoName: '', repoUrl: '', category: startCat, subCategory: STATE.sub, description: '', icon: '📦', color: CONFIG.COLORS[0], tags: '', stage: '기획', securityStatus: '잠금 적용', madeWith: 'Claude', note: '' };
   openModal(`${sheetHead(app ? '앱 수정' : '앱 추가')}
     <form id="appForm" class="flex flex-col gap-4" novalidate data-id="${escapeHtml(app ? app.id : '')}">
       <div class="grid gap-3" style="grid-template-columns:72px 1fr">
@@ -447,6 +496,10 @@ function openEditor(id) {
       <div class="field"><label for="fUrl">앱 주소 *</label><input id="fUrl" class="input" type="url" inputmode="url" value="${escapeHtml(v.url)}" placeholder="https://knsupolo.github.io/앱이름" required></div>
       <div class="field"><label for="fDesc">한 줄 설명</label><input id="fDesc" class="input" maxlength="60" value="${escapeHtml(v.description)}"></div>
       <div class="field"><label>분류</label>${segHtml('category', CONFIG.CATEGORIES, v.category)}</div>
+      <div class="field"><label>세부 분류</label>
+        <div id="subSegBox">${subSegHtml(v.category, v.subCategory || '')}</div>
+        <input id="fSubCustom" class="input" maxlength="12" placeholder="목록에 없으면 직접 입력 (예: 학급행사)" style="margin-top:.4rem">
+        <p class="hint">한 번 더 누르면 선택이 풀려요. 직접 입력하면 그 이름이 저장되고 다음부터 목록에 나와요.</p></div>
       <div class="field"><label>지금 단계</label>${segHtml('stage', CONFIG.STAGES, v.stage)}</div>
       <div class="field"><label>보안 상태</label>${segHtml('securityStatus', CONFIG.SECURITY, v.securityStatus)}
         <p class="hint">"잠금 대기"나 "위험"으로 두면 홈 위쪽에 점검 알림이 뜹니다.</p></div>
@@ -581,6 +634,7 @@ async function handleSave(e) {
     icon: $('fIcon').value.trim() || '📦',
     color: pick('color') || CONFIG.COLORS[0],
     category: pick('category'),
+    subCategory: ($('fSubCustom').value.trim() || pick('subCategory')).slice(0, 12),
     stage: pick('stage'),
     securityStatus: pick('securityStatus'),
     madeWith: pick('madeWith'),
@@ -659,12 +713,20 @@ document.addEventListener('click', e => {
   // 선택 버튼 묶음
   const segBtn = t.closest('[data-seg] [data-value]');
   if (segBtn) {
+    const group = segBtn.parentElement.dataset.seg;
+    const wasOn = segBtn.getAttribute('aria-pressed') === 'true';
     segBtn.parentElement.querySelectorAll('[data-value]').forEach(b => b.setAttribute('aria-pressed', String(b === segBtn)));
+    // 세부 분류는 다시 누르면 선택 해제
+    if (group === 'subCategory' && wasOn) segBtn.setAttribute('aria-pressed', 'false');
+    // 대분류를 바꾸면 세부 분류 선택지를 그 분류 것으로 바꿈
+    if (group === 'category' && !wasOn) $('subSegBox').innerHTML = subSegHtml(segBtn.dataset.value, '');
     return;
   }
 
   const cat = t.closest('[data-cat]');
-  if (cat) { STATE.category = cat.dataset.cat; renderHome(); return; }
+  if (cat) { STATE.category = cat.dataset.cat; STATE.sub = ''; renderHome(); return; }
+  const sub = t.closest('[data-sub]');
+  if (sub) { STATE.sub = sub.dataset.sub; renderHome(); return; }
   const tag = t.closest('[data-tag]');
   if (tag) { STATE.tag = STATE.tag === tag.dataset.tag ? '' : tag.dataset.tag; renderHome(); return; }
 
@@ -685,7 +747,7 @@ document.addEventListener('click', e => {
     case 'archive': quickUpdate(id, 'archived', true, 'setArchived', '보관함으로 옮겼어요. 보관함에서 되살릴 수 있어요.'); break;
     case 'restore': quickUpdate(id, 'archived', false, 'setArchived', '되살렸어요.'); openArchive(); break;
     case 'issues': STATE.onlyIssues = !STATE.onlyIssues; renderHome(); break;
-    case 'clear': STATE.query = ''; STATE.category = '전체'; STATE.tag = ''; STATE.onlyIssues = false; $('searchInput').value = ''; renderHome(); break;
+    case 'clear': STATE.query = ''; STATE.category = '전체'; STATE.sub = ''; STATE.tag = ''; STATE.onlyIssues = false; $('searchInput').value = ''; renderHome(); break;
     case 'bad-url': showToast('이 앱의 주소가 올바르지 않아요. 수정에서 주소를 확인해 주세요.', 'error'); break;
     case 'forget': removeSetting(CONFIG.TOKEN_KEY); closeModal(); showToast('이 기기에서 기억을 지웠어요. 다음부터는 비밀번호를 입력합니다.'); break;
   }
