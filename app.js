@@ -1,808 +1,444 @@
 /**
- * 앱서랍 — 내 바이브코딩 앱 관리 웹앱 (app.js)
- * 3단계: 구글 시트 연결. CONFIG.GAS_URL에 내 GAS 웹앱 주소를 넣으면 시트와 연결된다.
- * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
- * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
- * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
- * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
- * 섹션 구조: CONFIG / STATE / UTIL / API / RENDER / EVENTS
+ * 스키 가족 앨범 (app.js) — v1.1: 설정·데이터 부분
+ * - 파일 순서: dummy.js → app.js(설정·데이터) → render.js(화면 그리기) → events.js(버튼 동작)
+ * - CONFIG.GAS_URL이 비어 있으면 체험 모드(dummy.js의 가짜 데이터), 채우면 진짜 서버
+ * - 섹션 구조: CONFIG / 테마 / STATE / 보기 설정 / API / STORE / 사진 그림 / 저장 동작
+ * - 서버 통신은 api() 함수 하나로만 한다. 화면은 store(데이터 창구)만 부른다.
+ * - 기기에 저장하는 것은 '입장권'(로그인 표시)뿐. 비밀번호 자체는 저장하지 않는다.
  */
-
 /** ===== CONFIG ===== */
 const CONFIG = {
-  DEMO: false,                         // true: 가짜 데이터 체험 / false: 실제 서버 연결
-  GAS_URL: 'https://script.google.com/macros/s/AKfycbyV17nBKUXnqyUhorsWwFn_dE09Eb8GJr8kae9FZ6qHfhWRQPJDsdZYLyibMhVCjvLB/exec', // ★ 배포한 GAS 웹앱 주소(https://script.google.com/macros/s/.../exec)를 여기에 넣기
-  TOKEN_KEY: 'appdrawer_session',      // "이 기기 기억"을 켰을 때 입장권을 보관하는 칸 이름 (비밀번호 자체는 저장 안 함)
-  TIMEOUT: 30000,                      // 일반 요청 30초
-  CATEGORIES: ['개인', '업무', '공유'],
-  // 대분류별 세부 분류 기본 목록 (여기에 글자를 추가하면 바로 선택지가 늘어남)
-  // 앱을 저장할 때 "직접 입력"한 세부 분류도 자동으로 선택지에 함께 나온다.
-  SUBCATEGORIES: {
-    '개인': ['생활', '포토', '엔터테인먼트'],
-    '업무': ['학교행정', '체육', '담임'],
-    '공유': ['공유 예정', '공유 중'],
-  },
-  STAGES: ['기획', '1단계 UI', '2단계 로직', '3단계 연동', '4단계 AI', '5단계 마무리', '운영 중'],
-  SECURITY: ['잠금 적용', '잠금 대기', '위험', '해당 없음'],
-  MADE_WITH: ['Claude', '제미나이', '기타'],
-  COLORS: ['#0b6e5f', '#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#475569'],
-  RECENT_COUNT: 5,
-  REFRESH_AFTER: 60000,                // 다른 탭·앱에 갔다 오면, 1분 넘게 지났을 때 목록 새로 받기
-  SLOW_HINT_AFTER: 5000,               // 5초 넘게 걸리면 "서버 깨우는 중" 안내
+  // ▶ 3단계 설치 때 GAS 웹앱 주소를 여기에 넣는다 (https://script.google.com/macros/s/…/exec)
+  GAS_URL: 'https://script.google.com/macros/s/AKfycbxJo5mPf8SkgJGaGVTM3WZFB2sJMT2NiQMOfn_ltd3shERjjzh2VMt8ersMFVLO_pXp/exec',
+  TOKEN_KEY: 'skialbum_token',       // 입장권 (기기에만 저장)
+  PREF_KEY: 'skialbum_prefs',        // 이 기기의 보기 설정 (테마, 사진 크기 등)
+  TIMEOUT: 30000,
+  // 스키 정복 앱 주소 (스키 일기로 돌아가는 버튼용, 확인 필요)
+  SEASON_APP_URL: 'https://knsupolo.github.io/ski-season-2627/',
+  TITLE_MAX: 40,                     // 스키 데이 제목 최대 글자
+  CAPTION_MAX: 60,                   // 사진 한 줄 설명 최대 글자
   MIN_PASSWORD: 6,
+  THUMB_BATCH: 20,                   // 썸네일 한 번에 받을 개수 (서버와 같게)
 };
+CONFIG.USE_DUMMY = !CONFIG.GAS_URL;  // 서버 주소가 없으면 체험 모드
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+// 썸네일을 받기 전 잠깐 보이는 회색 그림
+const PLACEHOLDER = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#cbd5e1"/></svg>');
+
+/** ===== 색 테마 10가지 (bg 바탕 / card 카드 / ink 글자 / sub 보조 글자 / line 선 / slope 주 색 / ticket 포인트 색) ===== */
+const THEMES = [
+  { id: 'snow',     name: '눈밭 (기본)',     bg: '#f7fafc', card: '#ffffff', ink: '#0b1b33', sub: '#4a5b75', line: '#dbe3ee', slope: '#0b4fd6', ticket: '#ff6a1a' },
+  { id: 'night',    name: '야간 스키',       bg: '#0b1424', card: '#13203a', ink: '#e8eef8', sub: '#a8b6cc', line: '#24365a', slope: '#4f7ff0', ticket: '#f2600c', dark: true },
+  { id: 'sunrise',  name: '해돋이 슬로프',   bg: '#fff7f0', card: '#ffffff', ink: '#3b1d0f', sub: '#7a5444', line: '#f3dccb', slope: '#c2410c', ticket: '#b45309' },
+  { id: 'pine',     name: '소나무 숲',       bg: '#f2f7f3', card: '#ffffff', ink: '#10261b', sub: '#4b6457', line: '#d3e3d8', slope: '#1f7a4d', ticket: '#c2571a' },
+  { id: 'glacier',  name: '빙하 민트',       bg: '#effafa', card: '#ffffff', ink: '#0c2b2e', sub: '#4a6a6d', line: '#cdeaea', slope: '#0e7c80', ticket: '#e5484d' },
+  { id: 'berry',    name: '베리 스웨터',     bg: '#fbf3f7', card: '#ffffff', ink: '#2e1022', sub: '#6e4a5d', line: '#f0d5e2', slope: '#a8285f', ticket: '#c2410c' },
+  { id: 'lavender', name: '라벤더 노을',     bg: '#f6f4fd', card: '#ffffff', ink: '#1f1840', sub: '#5d5683', line: '#e0dbf5', slope: '#6247d0', ticket: '#d6336c' },
+  { id: 'cocoa',    name: '핫초코 산장',     bg: '#f7f1ea', card: '#fffaf4', ink: '#2b1d14', sub: '#6d5a4b', line: '#e8dccd', slope: '#7c3f1d', ticket: '#a16207' },
+  { id: 'aurora',   name: '오로라 밤',       bg: '#0c1220', card: '#151f33', ink: '#e6f2ef', sub: '#9fb4b0', line: '#26364d', slope: '#0f9f86', ticket: '#9d5cf0', dark: true },
+  { id: 'retro',    name: '레트로 리프트권', bg: '#fffbea', card: '#ffffff', ink: '#1c1a10', sub: '#5f5a40', line: '#eee5bf', slope: '#1d3557', ticket: '#d62839' },
+];
+// 스키 데이(폴더)별로 고를 수 있는 색
+const DAY_COLORS = ['#ff6a1a', '#e5484d', '#d6336c', '#9d5cf0', '#4f46e5', '#0b4fd6', '#0e7c80', '#1f7a4d', '#a16207', '#475569'];
 
 /** ===== STATE: 화면이 기억하는 값 ===== */
-const STATE = {
-  token: '',            // 서버가 준 입장권(세션 토큰). 비밀번호 원문은 보관하지 않음
-  apps: [],             // 서버에서 받은 앱 목록 (원본은 시트)
-  query: '',            // 검색어
-  category: '전체',     // 대분류 탭
-  sub: '',              // 세부 분류 ('' = 전체)
-  tag: '',              // 선택한 태그
-  onlyIssues: false,    // 점검 필요한 앱만 보기
-  openMenuId: '',       // 열려 있는 점 메뉴
-  loadedAt: 0,          // 마지막으로 목록을 받아 온 시각
+const state = {
+  role: null,          // 'admin'(관리자) 또는 'family'(가족 보기)
+  hasFamily: false,    // 가족 비밀번호를 정했는지
+  route: 'home',       // 현재 화면
+  dayId: null,         // 열어 본 스키 데이
+  kidId: 'kid1',       // 아이별 탭에서 고른 아이
+  dayFilter: 'all',    // 스키 데이 상세: all(전체) / photo(사진) / video(영상)
+  kids: [], days: [], media: [],
+  thumbs: {},          // 받은 작은 썸네일 { mediaId: 그림 }
+  bigs: {},            // 받은 큰 그림 (크게 보기용)
+  loading: false,      // 처음 불러오는 중
+  loadError: '',       // 불러오기 실패 메시지
+  editingTitle: false, // 스키 데이 제목 고치는 중
+  editingCaption: false, // 크게 보기에서 설명 고치는 중
+  pending: new Set(),  // 저장 중인 항목 id (중복 클릭 방지)
+  viewerList: [],      // 크게 보기에서 넘길 목록
+  viewerIndex: 0,
+  confirmDelete: false,    // 크게 보기에서 '삭제' 확인 창 열림
+  colorEdit: null,         // 목록에서 폴더 색 고르는 중 {id, color}
+  pickPoster: false,       // 크게 보기에서 영상 '표지 고르기' 열림
+  playing: false,          // 크게 보기에서 영상 재생 버튼을 눌렀는지
+  confirmDayDelete: false, // 스키 데이 '지우기' 확인 창 열림
+  lockMode: 'login',   // 잠금 화면: 'login'(비밀번호) / 'create'(처음 만들기) / 'code'(Gmail 확인 코드)
+  codeTicket: '',      // 확인 코드 단계에서 서버가 준 번호표 (비밀번호 다음 단계용)
+  viewerOpen: false,
+  prefs: {},           // 이 기기의 보기 설정 (아래 loadPrefs)
+  simulateFail: false, // 체험 모드 전용: 저장 실패 시험
 };
 
-/** ===== UTIL: 공통 도구 ===== */
-function getSetting(key) {
-  try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
-}
-function setSetting(key, value) {
-  try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
-}
-function removeSetting(key) {
-  try { localStorage.removeItem(key); } catch (e) { /* 저장소 막힘: 무시 */ }
-}
+/** ===== 설정 저장 (실패해도 앱은 안 멈춤) ===== */
+function getSetting(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+function setSetting(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
 
-// 사용자 입력을 화면에 넣을 때 항상 사용 (XSS 방지)
-function escapeHtml(str) {
-  return String(str == null ? '' : str)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-// http·https 주소만 링크로 허용 (javascript: 같은 위험한 주소 차단)
-function safeUrl(url) {
-  return /^https?:\/\/[^\s]+$/i.test(String(url || '').trim()) ? String(url).trim() : '';
-}
-
-// 쉼표로 구분된 태그 문자열 → 배열
-function splitTags(str) {
-  return String(str || '').split(',').map(t => t.trim()).filter(Boolean);
-}
-
-// "3일 전" 같은 상대 시간
-function timeAgo(iso) {
-  const t = Date.parse(iso);
-  if (!t) return '';
-  const min = Math.floor((Date.now() - t) / 60000);
-  if (min < 1) return '방금';
-  if (min < 60) return min + '분 전';
-  const h = Math.floor(min / 60);
-  if (h < 24) return h + '시간 전';
-  const d = Math.floor(h / 24);
-  if (d < 30) return d + '일 전';
-  return Math.floor(d / 30) + '달 전';
-}
-
-function uuid() {
-  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  return 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-}
-
-function showToast(message, type = 'info') {
-  document.querySelectorAll('.toast').forEach(el => el.remove());
-  const el = document.createElement('div');
-  el.className = 'toast' + (type === 'error' ? ' error' : '');
-  el.setAttribute('role', 'status');
-  el.textContent = message;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
-}
-
-// 버튼 중복 클릭 방지 + 로딩 표시
-async function withLoading(btn, task) {
-  if (!btn || btn.disabled) return;
-  const original = btn.innerHTML;
-  btn.disabled = true;
-  btn.textContent = '처리 중...';
-  try { return await task(); }
-  catch (err) { handleError(err); }
-  finally { btn.disabled = false; btn.innerHTML = original; refreshIcons(); }
-}
-
-// 오류 처리 한곳: 입장권이 만료됐으면 잠금 화면으로, 아니면 안내 토스트
-function handleError(err) {
-  if (err && err.code === 'AUTH') {
-    STATE.token = ''; STATE.apps = [];
-    removeSetting(CONFIG.TOKEN_KEY);
-    closeModal();
-    renderLock('login');
-    showToast(err.message, 'error');
-    return;
-  }
-  showToast((err && err.message) || '문제가 생겼습니다. 다시 시도해 주세요.', 'error');
-}
-
-function refreshIcons() {
-  try { if (window.lucide) lucide.createIcons(); } catch (e) { /* 아이콘 CDN 실패: 글자만 보임 */ }
-}
-
-// 보안 상태 → 배지 색
-function securityClass(status) {
-  return { '잠금 적용': 'ok', '잠금 대기': 'warn', '위험': 'danger' }[status] || '';
-}
-function needsCheck(app) {
-  return app.securityStatus === '잠금 대기' || app.securityStatus === '위험';
-}
-
-// 대분류 하나의 세부 분류 목록 = 기본 목록 + 실제 앱에 쓰인 세부 분류 (중복 없이)
-function subOptions(category) {
-  const base = (CONFIG.SUBCATEGORIES[category] || []).slice();
-  STATE.apps.forEach(a => {
-    const s = String(a.subCategory || '').trim();
-    if (a.category === category && s && !base.includes(s)) base.push(s);
-  });
-  return base;
-}
-
-// 카드에 보일 분류 이름: "개인 · 포토"
-function categoryLabel(app) {
-  return app.subCategory ? app.category + ' · ' + app.subCategory : app.category;
-}
-
-/** ===== DEMO: 체험용 가짜 서버 (3단계에서 실제 GAS로 바뀜) ===== */
-const DEMO_DB = {
-  passwordSet: false,
-  password: '',
-  apps: [
-    { name: '스키 시즌 정복', repoName: 'ski-season-2627', url: 'https://knsupolo.github.io/ski-season-2627', repoUrl: 'https://github.com/knsupolo/ski-season-2627', category: '개인', subCategory: '생활', description: '가족 스키 일정·지출·일기·시즌권 관리', icon: '⛷️', color: '#2563eb', tags: '스키, 가족', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '가족 비밀번호 잠금 적용', favorite: true, sortOrder: 1, lastOpenedAt: -2 },
-    { name: '마인드로그', repoName: 'mindlog', url: 'https://knsupolo.github.io/mindlog', repoUrl: 'https://github.com/knsupolo/mindlog', category: '개인', subCategory: '생활', description: '사진과 키워드로 AI 일기 쓰기', icon: '📔', color: '#7c3aed', tags: '일기, AI', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: true, sortOrder: 2, lastOpenedAt: -26 },
-    { name: '포토이스트 Pro', repoName: 'photobooth', url: 'https://knsupolo.github.io/photobooth', repoUrl: 'https://github.com/knsupolo/photobooth', category: '개인', subCategory: '포토', description: '아이패드 포토부스, 사진 QR 다운로드', icon: '📸', color: '#db2777', tags: '사진, 행사', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 3, lastOpenedAt: -200 },
-    { name: '포토이스트 스튜디오', repoName: 'photoist-studio', url: 'https://knsupolo.github.io/photoist-studio', repoUrl: 'https://github.com/knsupolo/photoist-studio', category: '개인', subCategory: '포토', description: '포토 스튜디오·갤러리', icon: '🖼️', color: '#ea580c', tags: '사진', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 4, lastOpenedAt: null },
-    { name: '스키앨범', repoName: '', url: 'https://knsupolo.github.io/ski-album', repoUrl: '', category: '개인', subCategory: '포토', description: '가족 스키 날 사진·영상·기록 앨범', icon: '🏔️', color: '#0b6e5f', tags: '스키, 가족, 사진', stage: '기획', securityStatus: '해당 없음', madeWith: 'Claude', note: '', favorite: false, sortOrder: 5, lastOpenedAt: null },
-    { name: '수행평가입력기', repoName: '', url: 'https://script.google.com/macros/s/예시/exec', repoUrl: '', category: '업무', subCategory: '체육', description: '체육 수행평가 입력', icon: '🏃', color: '#dc2626', tags: '학교, 체육, 수행평가', stage: '운영 중', securityStatus: '잠금 대기', madeWith: '제미나이', note: '', favorite: false, sortOrder: 6, lastOpenedAt: -5 },
-  ].map(a => {
-    // lastOpenedAt 숫자 = "지금부터 몇 시간 전"을 날짜로 바꿈 (예시용)
-    const now = new Date().toISOString();
-    return Object.assign({ id: uuid(), archived: false, createdAt: now, updatedAt: now }, a, {
-      lastOpenedAt: a.lastOpenedAt == null ? '' : new Date(Date.now() + a.lastOpenedAt * 3600000).toISOString(),
-    });
-  }),
+/** ===== 보기 설정 (이 기기에만 저장. 서버·다른 가족 화면에는 영향 없음) ===== */
+const DEFAULT_PREFS = {
+  theme: 'snow',        // 색 테마
+  heroSource: 'all',    // 상단 배경 사진: all 전체 / best 베스트만 / pins 내가 고른 사진
+  heroEffect: 'mix',    // 배경 효과: mix 섞기 / blur 흐리게 / mono 흑백 / color 컬러
+  heroInterval: 8,      // 몇 초마다 바꿀지 (0 = 안 바꿈)
+  heroPins: [],         // '배경에 넣기'로 고른 사진 id
+  size: 'M',            // 사진 크기 S/M/L
+  info: 'simple',       // simple 간단히 / detail 자세히
+  groupBy: 'day',       // day 스키 데이 / week 주 / month 월 / year 연 / all 전체
+  cardShuffle: 10,      // 날짜 카드 사진: 'off' 고정 / 'enter' 들어올 때마다 / 숫자 = 몇 초마다 하나씩
+  videoInline: true,    // 영상을 앨범 안에서 바로 재생
 };
-DEMO_DB.apps.push({ id: uuid(), name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
+function loadPrefs() {
+  let saved = {};
+  try { saved = JSON.parse(getSetting(CONFIG.PREF_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+  state.prefs = Object.assign({}, DEFAULT_PREFS, saved);
+  if (!Array.isArray(state.prefs.heroPins)) state.prefs.heroPins = [];
+  if (!THEMES.some(t => t.id === state.prefs.theme)) state.prefs.theme = 'snow';
+}
+function savePrefs(patch) {
+  Object.assign(state.prefs, patch);
+  setSetting(CONFIG.PREF_KEY, JSON.stringify(state.prefs));
+}
+// 테마 색을 화면 전체(:root)의 색 변수에 넣기
+function applyTheme() {
+  const t = THEMES.find(x => x.id === state.prefs.theme) || THEMES[0];
+  const root = document.documentElement;
+  ['bg', 'card', 'ink', 'sub', 'line', 'slope', 'ticket'].forEach(k => root.style.setProperty('--' + k, t[k]));
+  root.dataset.theme = t.dark ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = t.bg;
+}
+loadPrefs();
+applyTheme();
 
-function demoApi(action, token, payload) {
-  const db = DEMO_DB;
-  const needAuth = !['authStatus', 'setupPassword', 'login'].includes(action);
-  if (needAuth && (!db.session || token !== db.session)) { const e = new Error('로그인이 필요합니다.'); e.code = 'AUTH'; throw e; }
-  const newSession = () => { db.session = uuid() + uuid(); return { token: db.session }; };
-  const find = id => { const a = db.apps.find(x => x.id === id); if (!a) throw new Error('앱을 찾을 수 없습니다.'); return a; };
-  const now = new Date().toISOString();
-  switch (action) {
-    case 'authStatus': return { hasPassword: db.passwordSet };
-    case 'setupPassword':
-      if (db.passwordSet) throw new Error('비밀번호가 이미 만들어져 있습니다.');
-      db.password = payload.newPassword; db.passwordSet = true; return newSession();
-    case 'login':
-      if (!db.passwordSet || payload.password !== db.password) throw new Error('비밀번호가 맞지 않습니다.');
-      return newSession();
-    case 'logout': db.session = ''; return { ok: true };
-    case 'changePassword': db.password = payload.newPassword; return newSession();
-    case 'listApps': return JSON.parse(JSON.stringify(db.apps));
-    case 'upsertApp': {
-      const row = payload.app;
-      if (row.id) { Object.assign(find(row.id), row, { updatedAt: now }); return { id: row.id }; }
-      const id = uuid();
-      db.apps.push(Object.assign({ favorite: false, archived: false, lastOpenedAt: '', sortOrder: db.apps.length + 1 }, row, { id, createdAt: now, updatedAt: now }));
-      return { id };
-    }
-    case 'setFavorite': Object.assign(find(payload.id), { favorite: !!payload.favorite, updatedAt: now }); return { ok: true };
-    case 'setArchived': Object.assign(find(payload.id), { archived: !!payload.archived, updatedAt: now }); return { ok: true };
-    case 'markOpened': find(payload.id).lastOpenedAt = now; return { ok: true };
-    default: throw new Error('알 수 없는 요청: ' + action);
-  }
+// 체험 모드 가짜 서버: 진짜처럼 잠깐 기다렸다가 답함 (시험 모드면 일부러 실패)
+function fakeServer(result, ms = 400) {
+  return new Promise((resolve, reject) => setTimeout(() => {
+    if (state.simulateFail) reject(new Error('서버에 연결할 수 없습니다. (오류 시험 모드)'));
+    else resolve(result);
+  }, ms));
 }
 
 /** ===== API: 모든 서버 요청은 이 함수 하나로만 ===== */
-async function api(action, payload = {}) {
-  const token = STATE.token;
-  if (CONFIG.DEMO) {
-    await new Promise(r => setTimeout(r, 250)); // 실제 통신처럼 잠깐 기다림
-    return demoApi(action, token, payload);
-  }
-  if (!CONFIG.GAS_URL) throw new Error('서버 주소가 아직 없습니다. app.js의 CONFIG.GAS_URL에 웹앱 주소를 넣어 주세요.');
+async function api(action, payload = {}, timeout = CONFIG.TIMEOUT) {
+  if (!CONFIG.GAS_URL) throw new Error('서버 주소가 없습니다. app.js의 CONFIG.GAS_URL을 확인해 주세요.');
   if (!navigator.onLine) throw new Error('인터넷 연결이 끊겨 있습니다.');
+  const token = getSetting(CONFIG.TOKEN_KEY);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), CONFIG.TIMEOUT);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
     const res = await fetch(CONFIG.GAS_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // CORS 오류 방지 핵심
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // CORS 오류 방지
       body: JSON.stringify({ action, token, payload }),
       signal: ctrl.signal,
     });
     const text = await res.text();
     let json;
-    try { json = JSON.parse(text); }
-    catch (e) { throw new Error('서버 응답을 해석할 수 없습니다. 웹앱 배포 설정을 확인해 주세요.'); }
+    try { json = JSON.parse(text); } catch (e) { throw new Error('서버 응답을 해석할 수 없습니다. 배포(웹 앱, 액세스: 모든 사용자)와 주소를 확인해 주세요.'); }
     if (!json.ok) {
-      const e = new Error(json.error || '알 수 없는 오류가 발생했습니다.');
-      if (json.code) e.code = json.code;   // 'AUTH' = 입장권 만료 → 잠금 화면으로
-      throw e;
+      // 입장권이 끝났으면 잠금 화면으로
+      if (json.code === 'AUTH') { setSetting(CONFIG.TOKEN_KEY, ''); setTimeout(() => showLock(json.error), 0); }
+      throw new Error(json.error || '알 수 없는 오류가 발생했습니다.');
     }
     return json.data;
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('응답 시간이 초과되었습니다. 다시 시도해 주세요.');
     if (err instanceof TypeError) throw new Error('서버에 연결할 수 없습니다. 네트워크를 확인해 주세요.');
     throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  } finally { clearTimeout(timer); }
 }
 
-async function loadApps() {
-  STATE.apps = await api('listApps', { includeArchived: true });
-  STATE.loadedAt = Date.now();
-}
-
-/** ===== RENDER: 화면 그리기 ===== */
-const $ = id => document.getElementById(id);
-
-function showView(name) {
-  $('loadingView').hidden = name !== 'loading';
-  $('lockView').hidden = name !== 'lock';
-  $('homeView').hidden = name !== 'home';
-}
-
-// 잠금 화면: mode = 'setup'(처음 만들기) | 'login'(입력) | 'error'(서버 연결 실패)
-function renderLock(mode, message) {
-  const isSetup = mode === 'setup';
-  let body;
-  if (mode === 'error') {
-    body = `
-      <p class="err" style="margin-bottom:1rem">${escapeHtml(message || '서버에 연결할 수 없습니다.')}</p>
-      <button id="btnRetry" class="btn btn-primary w-full" type="button"><i data-lucide="refresh-cw"></i>다시 시도</button>`;
-  } else {
-    body = `
-      <form id="lockForm" class="flex flex-col gap-3" novalidate>
-        <div class="field">
-          <label for="pw1">${isSetup ? '새 비밀번호' : '비밀번호'}</label>
-          <input id="pw1" class="input" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}" required>
-          ${isSetup ? `<p class="hint">${CONFIG.MIN_PASSWORD}자 이상. 다른 곳에서 쓰지 않는 비밀번호로 정해 주세요.</p>` : ''}
-        </div>
-        ${isSetup ? `
-        <div class="field">
-          <label for="pw2">비밀번호 한 번 더</label>
-          <input id="pw2" class="input" type="password" autocomplete="new-password" required>
-        </div>` : ''}
-        <label class="check"><input id="rememberMe" type="checkbox"> 이 기기에서 기억하기</label>
-        <p id="lockErr" class="err" role="alert"></p>
-        <button id="btnUnlock" class="btn btn-primary w-full" type="submit">${isSetup ? '비밀번호 만들고 시작' : '열기'}</button>
-      </form>`;
-  }
-  $('lockView').innerHTML = `
-    <div class="lock">
-      <div class="lock-mark"><i data-lucide="${isSetup ? 'key-round' : 'lock'}"></i></div>
-      <h1 class="logo" style="font-size:2rem">앱서랍</h1>
-      <p class="muted" style="margin:.4rem 0 1.25rem">${isSetup
-        ? '처음 오셨네요. 앱서랍을 잠글 비밀번호를 직접 만들어 주세요.'
-        : '내가 만든 앱을 모아 둔 서랍입니다. 비밀번호를 입력해 주세요.'}</p>
-      ${body}
-      ${CONFIG.DEMO ? '<p class="demo-note" style="margin-top:1rem">체험 화면: 비밀번호는 이 화면에서만 쓰이고 저장되지 않습니다.</p>' : ''}
-    </div>`;
-  showView('lock');
-  refreshIcons();
-  const first = $('pw1');
-  if (first) first.focus();
-}
-
-// 앱 카드 아이콘 칸
-function iconTile(app, cls = 'card-icon') {
-  const color = /^#[0-9a-f]{6}$/i.test(app.color) ? app.color : CONFIG.COLORS[0];
-  return `<div class="${cls}" style="background:${color}" aria-hidden="true">${escapeHtml(app.icon || '📦')}</div>`;
-}
-
-function badges(app) {
-  const sec = app.securityStatus || '해당 없음';
-  return `<div class="badges">
-    <span class="badge">${escapeHtml(categoryLabel(app))}</span>
-    <span class="badge">${escapeHtml(app.stage)}</span>
-    ${sec !== '해당 없음' ? `<span class="badge ${securityClass(sec)}">${escapeHtml(sec)}</span>` : ''}
-  </div>`;
-}
-
-// 앱을 여는 링크: 주소가 올바르지 않으면 링크 대신 안내
-function openLink(app, cls, inner) {
-  const href = safeUrl(app.url);
-  if (!href) return `<button class="${cls}" type="button" data-action="bad-url" aria-label="${escapeHtml(app.name)} 주소 확인 필요">${inner}</button>`;
-  return `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-open="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 열기">${inner}</a>`;
-}
-
-function menuHtml(app) {
-  if (STATE.openMenuId !== app.id) return '';
-  const repo = safeUrl(app.repoUrl);
-  return `<div class="menu" role="menu">
-    <button type="button" data-action="edit" data-id="${escapeHtml(app.id)}"><i data-lucide="pencil"></i>수정</button>
-    ${repo ? `<button type="button" data-action="repo" data-id="${escapeHtml(app.id)}"><i data-lucide="github"></i>코드 보기</button>` : ''}
-    <button type="button" data-action="archive" data-id="${escapeHtml(app.id)}"><i data-lucide="archive"></i>보관함으로</button>
-  </div>`;
-}
-
-function cardHtml(app) {
-  return `<article class="card">
-    ${openLink(app, 'card-link', '')}
-    ${iconTile(app)}
-    <div class="card-body">
-      <div class="card-name">${escapeHtml(app.name)}</div>
-      ${app.description ? `<div class="card-desc">${escapeHtml(app.description)}</div>` : ''}
-      ${badges(app)}
-    </div>
-    <div class="card-actions">
-      <button class="icon-btn ${app.favorite ? 'star-on' : ''}" type="button" data-action="fav" data-id="${escapeHtml(app.id)}"
-        aria-label="${app.favorite ? '즐겨찾기 해제' : '즐겨찾기'}" aria-pressed="${app.favorite ? 'true' : 'false'}"><i data-lucide="star"></i></button>
-      <button class="icon-btn" type="button" data-action="menu" data-id="${escapeHtml(app.id)}" aria-label="더 보기" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button>
-    </div>
-    ${menuHtml(app)}
-  </article>`;
-}
-
-function favHtml(app) {
-  return `<article class="fav">
-    ${openLink(app, 'card-link', '')}
-    ${iconTile(app)}
-    <div class="fav-name">${escapeHtml(app.name)}</div>
-    ${needsCheck(app) ? `<span class="badge ${securityClass(app.securityStatus)}">${escapeHtml(app.securityStatus)}</span>` : ''}
-  </article>`;
-}
-
-// 검색·분류·태그 조건에 맞는 앱만 고르기
-function filteredApps() {
-  const q = STATE.query.trim().toLowerCase();
-  return STATE.apps
-    .filter(a => !a.archived)
-    .filter(a => STATE.category === '전체' || a.category === STATE.category)
-    .filter(a => !STATE.sub || String(a.subCategory || '') === STATE.sub)
-    .filter(a => !STATE.tag || splitTags(a.tags).includes(STATE.tag))
-    .filter(a => !STATE.onlyIssues || needsCheck(a))
-    .filter(a => !q || [a.name, a.repoName, a.description, a.tags, a.note, a.category, a.subCategory].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (Number(a.sortOrder) || 999) - (Number(b.sortOrder) || 999) || String(a.name).localeCompare(b.name, 'ko'));
-}
-
-function renderHome() {
-  const active = STATE.apps.filter(a => !a.archived);
-  const issues = active.filter(needsCheck);
-  $('appCount').textContent = active.length + '개';
-  $('demoNote').hidden = !CONFIG.DEMO;
-
-  // 분류 탭
-  $('categoryTabs').innerHTML = ['전체'].concat(CONFIG.CATEGORIES).map(c => {
-    const n = c === '전체' ? active.length : active.filter(a => a.category === c).length;
-    return `<button class="tab" type="button" data-cat="${c}" aria-pressed="${STATE.category === c}">${c} <span class="num muted">${n}</span></button>`;
-  }).join('');
-
-  // 세부 분류 칩: 대분류를 고르면 그 아래에 나옴 (앱이 0개인 세부 분류도 보여 줌)
-  const subBox = $('subTabs');
-  if (STATE.category === '전체') {
-    subBox.hidden = true; subBox.innerHTML = '';
-  } else {
-    const inCat = active.filter(a => a.category === STATE.category);
-    const noSub = inCat.filter(a => !a.subCategory).length;
-    const chips = [`<button class="chip" type="button" data-sub="" aria-pressed="${STATE.sub === ''}">전체 <span class="num">${inCat.length}</span></button>`]
-      .concat(subOptions(STATE.category).map(s => {
-        const n = inCat.filter(a => a.subCategory === s).length;
-        return `<button class="chip" type="button" data-sub="${escapeHtml(s)}" aria-pressed="${STATE.sub === s}">${escapeHtml(s)} <span class="num">${n}</span></button>`;
-      }));
-    if (noSub) chips.push(`<span class="muted text-sm" style="align-self:center">세부 분류 없음 ${noSub}개</span>`);
-    subBox.innerHTML = chips.join('');
-    subBox.hidden = false;
-  }
-
-  // 점검 필요 알림
-  $('alertBox').innerHTML = issues.length
-    ? `<button class="alert" type="button" data-action="issues" aria-pressed="${STATE.onlyIssues}">
-         <i data-lucide="shield-alert"></i>
-         <span>보안 점검이 필요한 앱 <span class="num">${issues.length}</span>개</span>
-         <span style="margin-left:auto;font-weight:500">${STATE.onlyIssues ? '전체 보기' : '모아 보기'}</span>
-       </button>`
-    : '';
-
-  // 태그 칩 (많이 쓴 순)
-  const tagCount = {};
-  active.forEach(a => splitTags(a.tags).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
-  const tags = Object.keys(tagCount).sort((x, y) => tagCount[y] - tagCount[x] || x.localeCompare(y, 'ko'));
-  $('tagChips').innerHTML = tags.map(t =>
-    `<button class="chip" type="button" data-tag="${escapeHtml(t)}" aria-pressed="${STATE.tag === t}"># ${escapeHtml(t)}</button>`
-  ).join('');
-
-  // 본문 섹션
-  const list = filteredApps();
-  const filtering = STATE.query || STATE.category !== '전체' || STATE.sub || STATE.tag || STATE.onlyIssues;
-  let html = '';
-
-  if (!active.length) {
-    html = `<div class="empty"><p style="font-weight:700;color:var(--fg)">서랍이 비어 있어요</p>
-      <p style="margin:.3rem 0 1rem">첫 앱을 넣어 보세요. 이름과 주소만 있으면 됩니다.</p>
-      <button class="btn btn-primary" type="button" data-action="add"><i data-lucide="plus"></i>앱 추가</button></div>`;
-  } else if (filtering) {
-    html = `<section class="flex flex-col gap-3">
-      <h2 class="sec-title">찾은 앱 <span class="count num">${list.length}개</span>
-        <button class="chip" type="button" data-action="clear" style="margin-left:auto">조건 지우기</button></h2>
-      ${list.length ? `<div class="app-grid">${list.map(cardHtml).join('')}</div>`
-        : `<div class="empty">조건에 맞는 앱이 없어요. 검색어나 태그를 바꿔 보세요.</div>`}
-    </section>`;
-  } else {
-    const favs = list.filter(a => a.favorite);
-    const recent = active.filter(a => a.lastOpenedAt).sort((a, b) => Date.parse(b.lastOpenedAt) - Date.parse(a.lastOpenedAt)).slice(0, CONFIG.RECENT_COUNT);
-    if (favs.length) {
-      html += `<section class="flex flex-col gap-3"><h2 class="sec-title">즐겨찾기</h2>
-        <div class="fav-grid">${favs.map(favHtml).join('')}</div></section>`;
+/** ===== STORE: 화면이 쓰는 데이터 창구 (체험/진짜 서버를 여기서만 구분) ===== */
+const store = {
+  // 처음 비밀번호를 만들었는지
+  async authStatus() {
+    if (CONFIG.USE_DUMMY) return { hasPassword: true, hasFamily: true };
+    return api('authStatus');
+  },
+  // 비밀번호 확인 → (관리자는 Gmail 확인 코드 단계) → 입장권 저장 → 역할
+  async login(password) {
+    if (CONFIG.USE_DUMMY) {
+      if (password === 'family') { setSetting(CONFIG.TOKEN_KEY, 'demo-family'); return fakeServer({ role: 'family' }, 200); }
+      return fakeServer({ needCode: true, ticket: 'demo-ticket', email: 'my***@gmail.com' }, 200);
     }
-    if (recent.length) {
-      html += `<section class="flex flex-col gap-3"><h2 class="sec-title">최근에 연 앱</h2>
-        <div class="recent">${recent.map(a => {
-          const href = safeUrl(a.url);
-          const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : CONFIG.COLORS[0];
-          return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-open="${escapeHtml(a.id)}">
-            <span class="mini" style="background:${color}">${escapeHtml(a.icon || '📦')}</span>${escapeHtml(a.name)} <small>${timeAgo(a.lastOpenedAt)}</small></a>` : '';
-        }).join('')}</div></section>`;
+    const r = await api('login', { password });
+    if (r.token) setSetting(CONFIG.TOKEN_KEY, r.token);
+    return r;
+  },
+  // 관리자 2단계: Gmail로 받은 6자리 코드 확인
+  async verifyCode(ticket, code) {
+    if (CONFIG.USE_DUMMY) {
+      if (code !== '123456') return fakeServer(null, 200).then(() => { throw new Error('확인 코드가 맞지 않아요. (체험 모드 코드: 123456)'); });
+      setSetting(CONFIG.TOKEN_KEY, 'demo-admin');
+      return fakeServer({ role: 'admin' }, 200);
     }
-    html += `<section class="flex flex-col gap-3"><h2 class="sec-title">모든 앱 <span class="count num">${list.length}개</span></h2>
-      <div class="app-grid">${list.map(cardHtml).join('')}</div></section>`;
-  }
-  $('homeSections').innerHTML = html;
-  showView('home');
-  refreshIcons();
+    const r = await api('verifyCode', { ticket, code });
+    setSetting(CONFIG.TOKEN_KEY, r.token);
+    return r;
+  },
+  // 모든 기기 로그아웃 (이 기기는 새 입장권으로 계속 사용)
+  async logoutAll() {
+    if (CONFIG.USE_DUMMY) return fakeServer({ role: 'admin' });
+    const r = await api('logoutAll');
+    setSetting(CONFIG.TOKEN_KEY, r.token);
+    return r;
+  },
+  // 처음 한 번: 관리자 비밀번호 만들기
+  async setupPassword(newPassword) {
+    const r = await api('setupPassword', { newPassword });
+    setSetting(CONFIG.TOKEN_KEY, r.token);
+    return r;
+  },
+  // 기억된 입장권이 아직 유효한지 → 역할
+  async ping() {
+    if (CONFIG.USE_DUMMY) return fakeServer({ role: getSetting(CONFIG.TOKEN_KEY) === 'demo-family' ? 'family' : 'admin', hasFamily: true }, 200);
+    return api('ping');
+  },
+  async logout() {
+    if (!CONFIG.USE_DUMMY) { try { await api('logout'); } catch (e) { /* 서버가 안 돼도 기기에서는 지움 */ } }
+    setSetting(CONFIG.TOKEN_KEY, '');
+  },
+  async changePassword(newPassword) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ ok: true });
+    const r = await api('changePassword', { newPassword });
+    setSetting(CONFIG.TOKEN_KEY, r.token);
+    return r;
+  },
+  async setFamilyPassword(newPassword) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ ok: true });
+    return api('setFamilyPassword', { newPassword });
+  },
+  // 아이·스키 데이·사진 목록 한꺼번에
+  async loadAll() {
+    if (CONFIG.USE_DUMMY) return fakeServer(window.SkiDummy.build(), 500);
+    const [kids, days, media] = await Promise.all([api('listKids'), api('listDays'), api('listMedia')]);
+    return { kids, days, media };
+  },
+  // 썸네일 받기 { mediaId: 그림 }
+  async getThumbs(ids, size) {
+    if (CONFIG.USE_DUMMY) return {};
+    return api('getThumbs', { ids, size }, 60000);
+  },
+  // 스키 데이 고치기 (제목, 대표 사진, 폴더 색, 숨김)
+  async saveDay(id, patch) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ id });
+    return api('upsertDay', { row: Object.assign({ id }, patch) });
+  },
+  // 사진 고치기 (아이 태그, 별표, 설명, 숨김)
+  async saveMedia(id, patch) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ id });
+    return api('updateMedia', Object.assign({ id }, patch));
+  },
+  // 사진을 드라이브 휴지통으로 보내기 (드라이브에서 30일 안에 되살릴 수 있음)
+  async trashMedia(id) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ id });
+    return api('deleteMedia', { id });
+  },
+  // 드라이브 새 사진 불러오기 (많으면 여러 번 이어서)
+  async sync() {
+    if (CONFIG.USE_DUMMY) return fakeServer({ added: 0, wrongNames: [], nextCursor: null }, 900);
+    let added = 0, cursor = null, rounds = 0, wrongNames = [];
+    do {
+      const r = await api('syncFolder', { cursor }, 360000); // 서버 6분 한도에 맞춤
+      added += r.added || 0; cursor = r.nextCursor; wrongNames = r.wrongNames || []; rounds++;
+    } while (cursor !== null && cursor !== undefined && rounds < 10);
+    return { added, nextCursor: cursor, wrongNames };
+  },
+};
+
+/** ===== 사진 그림: 체험 모드는 가짜 그림, 진짜는 서버에서 썸네일을 받아 옴 ===== */
+// 영상 표지: 관리자가 고른 같은 날 사진(posterId)이 있으면 그 사진을 대신 보여 줌
+const posterOf = m => (m && m.type === 'video' && m.posterId && mediaById(m.posterId)) || m;
+const tidOf = m => posterOf(m).id;   // 썸네일을 받아 올 id (영상이면 표지 사진 id)
+const thumbOf = m => { const s = posterOf(m); return s.thumb || state.thumbs[s.id] || PLACEHOLDER; };
+const bigOf = m => {
+  const s = posterOf(m);
+  if (s.type === 'video') return thumbOf(s);   // 영상 자체 그림은 큰 것도 검을 수 있어 작은 것(자동 표지)으로
+  return s.thumb || state.bigs[s.id] || state.thumbs[s.id] || PLACEHOLDER;
+};
+
+// 영상 첫 화면이 거의 검정이면 → 스키 데이 색으로 만든 예쁜 표지로 바꿈
+function videoPoster(m) {
+  const day = dayById(m.dayId) || {};
+  const theme = getComputedStyle(document.documentElement).getPropertyValue('--slope').trim();
+  const c = [day.color, theme].find(x => /^#[0-9a-fA-F]{6}$/.test(x || '')) || '#0b4fd6';
+  const label = day.date ? day.date.slice(5).replace('-', '.') + ' 영상' : '영상';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#0b1424"/></linearGradient></defs>
+    <rect width="200" height="200" fill="url(#g)"/>
+    <path d="M0 150 L45 98 L75 124 L118 72 L200 150 L200 200 L0 200Z" fill="#fff" opacity=".16"/>
+    <path d="M0 176 Q100 138 200 168 L200 200 L0 200Z" fill="#fff" opacity=".32"/>
+    <g fill="#fff" opacity=".7"><circle cx="30" cy="34" r="2"/><circle cx="160" cy="26" r="2.5"/><circle cx="120" cy="50" r="1.6"/><circle cx="62" cy="62" r="1.8"/><circle cx="178" cy="78" r="1.6"/></g>
+    <text x="100" y="190" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#fff">${label}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
-
-/** ===== 창(모달) ===== */
-function openModal(html) {
-  $('modalRoot').innerHTML = `<div class="overlay" data-action="close-modal"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
-  refreshIcons();
-  const first = $('modalRoot').querySelector('input, select, textarea, button:not([data-action="close-modal"])');
-  if (first) first.focus();
-}
-function closeModal() { $('modalRoot').innerHTML = ''; }
-
-function sheetHead(title) {
-  return `<div class="sheet-head"><h2>${title}</h2>
-    <button class="icon-btn" type="button" data-action="close-modal" aria-label="닫기"><i data-lucide="x"></i></button></div>`;
-}
-
-// 선택 버튼 묶음 (분류·단계·보안 상태)
-function segHtml(name, options, value) {
-  return `<div class="seg" data-seg="${name}">${options.map(o =>
-    `<button type="button" data-value="${escapeHtml(o)}" aria-pressed="${o === value}">${escapeHtml(o)}</button>`).join('')}</div>`;
-}
-
-// 세부 분류 선택 버튼 (대분류가 바뀌면 다시 그림)
-function subSegHtml(category, value) {
-  return segHtml('subCategory', subOptions(category), value);
-}
-
-function openEditor(id) {
-  const app = id ? STATE.apps.find(a => a.id === id) : null;
-  // 새 앱은 지금 보고 있는 분류로 미리 골라 둠
-  const startCat = CONFIG.CATEGORIES.includes(STATE.category) ? STATE.category : '개인';
-  const v = app || { name: '', url: '', repoName: '', repoUrl: '', category: startCat, subCategory: STATE.sub, description: '', icon: '📦', color: CONFIG.COLORS[0], tags: '', stage: '기획', securityStatus: '잠금 적용', madeWith: 'Claude', note: '' };
-  openModal(`${sheetHead(app ? '앱 수정' : '앱 추가')}
-    <form id="appForm" class="flex flex-col gap-4" novalidate data-id="${escapeHtml(app ? app.id : '')}">
-      <div class="grid gap-3" style="grid-template-columns:72px 1fr">
-        <div class="field"><label for="fIcon">아이콘</label><input id="fIcon" class="input" maxlength="4" value="${escapeHtml(v.icon)}" style="text-align:center;font-size:1.4rem"></div>
-        <div class="field"><label for="fName">앱 이름 *</label><input id="fName" class="input" maxlength="40" value="${escapeHtml(v.name)}" placeholder="예: 상담기록" required></div>
-      </div>
-      <div class="field"><label for="fUrl">앱 주소 *</label><input id="fUrl" class="input" type="url" inputmode="url" value="${escapeHtml(v.url)}" placeholder="https://knsupolo.github.io/앱이름" required></div>
-      <div class="field"><label for="fDesc">한 줄 설명</label><input id="fDesc" class="input" maxlength="60" value="${escapeHtml(v.description)}"></div>
-      <div class="field"><label>분류</label>${segHtml('category', CONFIG.CATEGORIES, v.category)}</div>
-      <div class="field"><label>세부 분류</label>
-        <div id="subSegBox">${subSegHtml(v.category, v.subCategory || '')}</div>
-        <input id="fSubCustom" class="input" maxlength="12" placeholder="목록에 없으면 직접 입력 (예: 학급행사)" style="margin-top:.4rem">
-        <p class="hint">한 번 더 누르면 선택이 풀려요. 직접 입력하면 그 이름이 저장되고 다음부터 목록에 나와요.</p></div>
-      <div class="field"><label>지금 단계</label>${segHtml('stage', CONFIG.STAGES, v.stage)}</div>
-      <div class="field"><label>보안 상태</label>${segHtml('securityStatus', CONFIG.SECURITY, v.securityStatus)}
-        <p class="hint">"잠금 대기"나 "위험"으로 두면 홈 위쪽에 점검 알림이 뜹니다.</p></div>
-      <div class="field"><label for="fTags">태그</label><input id="fTags" class="input" value="${escapeHtml(v.tags)}" placeholder="쉼표로 구분: 스키, 가족"></div>
-      <div class="field"><label>카드 색</label><div class="swatches" data-seg="color">${CONFIG.COLORS.map(c =>
-        `<button type="button" class="swatch" data-value="${c}" style="background:${c}" aria-label="색 ${c}" aria-pressed="${c === v.color}"></button>`).join('')}</div></div>
-      <div class="field"><label>만든 도구</label>${segHtml('madeWith', CONFIG.MADE_WITH, v.madeWith)}</div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div class="field"><label for="fRepoName">저장소 이름</label><input id="fRepoName" class="input" value="${escapeHtml(v.repoName)}" placeholder="ski-season-2627"></div>
-        <div class="field"><label for="fRepoUrl">코드 주소</label><input id="fRepoUrl" class="input" type="url" inputmode="url" value="${escapeHtml(v.repoUrl)}" placeholder="https://github.com/..."></div>
-      </div>
-      <div class="field"><label for="fNote">메모</label><textarea id="fNote" class="input" rows="2" maxlength="200">${escapeHtml(v.note)}</textarea>
-        <p class="hint">비밀번호·키·시트 주소는 적지 마세요.</p></div>
-      <p id="formErr" class="err" role="alert"></p>
-      <div class="flex gap-2 justify-end">
-        <button class="btn" type="button" data-action="close-modal">취소</button>
-        <button id="btnSave" class="btn btn-primary" type="submit">저장</button>
-      </div>
-    </form>`);
-}
-
-function openArchive() {
-  const archived = STATE.apps.filter(a => a.archived);
-  openModal(`${sheetHead('보관함')}
-    <p class="muted" style="margin-bottom:1rem">숨겨 둔 앱입니다. 되살리면 홈에 다시 나타납니다.</p>
-    ${archived.length ? `<div class="flex flex-col gap-2">${archived.map(a => `
-      <div class="flex items-center gap-3" style="padding:.6rem;border:1px solid var(--line);border-radius:14px">
-        ${iconTile(a, 'card-icon')}
-        <div style="flex:1;min-width:0"><div class="card-name">${escapeHtml(a.name)}</div>
-          ${a.note ? `<div class="card-desc">${escapeHtml(a.note)}</div>` : ''}</div>
-        <button class="btn" type="button" data-action="restore" data-id="${escapeHtml(a.id)}">되살리기</button>
-      </div>`).join('')}</div>` : '<div class="empty">보관함이 비어 있어요.</div>'}`);
-}
-
-function openSettings() {
-  const remembered = !!getSetting(CONFIG.TOKEN_KEY);
-  openModal(`${sheetHead('설정')}
-    <form id="pwForm" class="flex flex-col gap-3" novalidate>
-      <h3 style="font-weight:700">비밀번호 바꾸기</h3>
-      <div class="field"><label for="newPw1">새 비밀번호</label><input id="newPw1" class="input" type="password" autocomplete="new-password">
-        <p class="hint">${CONFIG.MIN_PASSWORD}자 이상</p></div>
-      <div class="field"><label for="newPw2">새 비밀번호 한 번 더</label><input id="newPw2" class="input" type="password" autocomplete="new-password"></div>
-      <p id="pwErr" class="err" role="alert"></p>
-      <button id="btnChangePw" class="btn btn-primary" type="submit">비밀번호 바꾸기</button>
-    </form>
-    <hr style="border:0;border-top:1px solid var(--line);margin:1.25rem 0">
-    <div class="flex flex-col gap-2">
-      <h3 style="font-weight:700">이 기기</h3>
-      <p class="muted">${remembered ? '이 기기는 비밀번호를 기억하고 있어요. 다른 사람과 같이 쓰는 기기라면 지워 주세요.' : '이 기기는 비밀번호를 기억하지 않아요. 열 때마다 입력합니다.'}</p>
-      ${remembered ? '<button class="btn btn-danger" type="button" data-action="forget">이 기기에서 기억 지우기</button>' : ''}
-    </div>`);
-}
-
-/** ===== EVENTS: 버튼·입력 동작 ===== */
-
-// 첫 실행: 비밀번호가 만들어져 있는지 확인 → 잠금 화면 또는 홈
-async function boot() {
-  STATE.token = getSetting(CONFIG.TOKEN_KEY);
-  showView('loading');
-  $('loadingMsg').textContent = '서랍 여는 중...';
-  // 구글 서버는 한동안 안 쓰면 잠들어서 첫 응답이 느릴 수 있음 → 안내 문구
-  const slowTimer = setTimeout(() => {
-    $('loadingMsg').textContent = '서버를 깨우는 중이에요. 처음엔 10초쯤 걸릴 수 있어요.';
-  }, CONFIG.SLOW_HINT_AFTER);
-  try {
-    await bootInner();
-  } finally {
-    clearTimeout(slowTimer);
-  }
-}
-
-async function bootInner() {
-  try {
-    const status = await api('authStatus');
-    if (!status.hasPassword) return renderLock('setup');
-    if (STATE.token) {
-      // 기억된 입장권으로 바로 목록을 불러 봄. 만료됐으면 비밀번호 입력으로
-      try { await loadApps(); return renderHome(); }
-      catch (e) {
-        if (e.code !== 'AUTH') return renderLock('error', e.message);
-        removeSetting(CONFIG.TOKEN_KEY); STATE.token = '';
+const darkChecked = new Set();
+function fixDarkVideoThumb(id) {
+  const m = mediaById(id);
+  if (!m || m.type !== 'video' || darkChecked.has(id) || !state.thumbs[id]) return;
+  darkChecked.add(id);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 16);
+      const d = g.getImageData(0, 0, 16, 16).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+      if (sum / 256 < 30) {   // 평균 밝기가 아주 어두우면(0~255 중 30 미만)
+        state.thumbs[id] = videoPoster(m);
+        document.querySelectorAll(`img[data-tid="${CSS.escape(id)}"]`).forEach(el => { el.src = state.thumbs[id]; });
       }
-    }
-    renderLock('login');
-  } catch (err) {
-    renderLock('error', err.message);
-  }
-}
-
-// 잠금 화면 제출
-async function handleUnlock(e) {
-  e.preventDefault();
-  const isSetup = !!$('pw2');
-  const pw = $('pw1').value;
-  const errEl = $('lockErr');
-  errEl.textContent = '';
-  if (!pw) { errEl.textContent = '비밀번호를 입력해 주세요.'; return; }
-  if (isSetup) {
-    if (pw.length < CONFIG.MIN_PASSWORD) { errEl.textContent = CONFIG.MIN_PASSWORD + '자 이상으로 만들어 주세요.'; return; }
-    if (pw !== $('pw2').value) { errEl.textContent = '두 비밀번호가 서로 다릅니다.'; return; }
-  }
-  const btn = $('btnUnlock');
-  if (btn.disabled) return;
-  btn.disabled = true; btn.textContent = '확인 중...';
-  try {
-    const res = isSetup
-      ? await api('setupPassword', { newPassword: pw })
-      : await api('login', { password: pw });
-    STATE.token = res.token;
-    if ($('rememberMe').checked) setSetting(CONFIG.TOKEN_KEY, res.token); else removeSetting(CONFIG.TOKEN_KEY);
-    await loadApps();
-    renderHome();
-    if (isSetup) showToast('비밀번호를 만들었어요. 잊지 않게 따로 적어 두세요.');
-  } catch (err) {
-    STATE.token = '';
-    errEl.textContent = err.message;
-    btn.disabled = false; btn.textContent = isSetup ? '비밀번호 만들고 시작' : '열기';
-    $('pw1').select();
-  }
-}
-
-// 앱 추가·수정 저장
-async function handleSave(e) {
-  e.preventDefault();
-  const form = $('appForm');
-  const errEl = $('formErr');
-  const pick = name => { const b = form.querySelector(`[data-seg="${name}"] [aria-pressed="true"]`); return b ? b.dataset.value : ''; };
-  const row = {
-    name: $('fName').value.trim(),
-    url: $('fUrl').value.trim(),
-    description: $('fDesc').value.trim(),
-    icon: $('fIcon').value.trim() || '📦',
-    color: pick('color') || CONFIG.COLORS[0],
-    category: pick('category'),
-    subCategory: ($('fSubCustom').value.trim() || pick('subCategory')).slice(0, 12),
-    stage: pick('stage'),
-    securityStatus: pick('securityStatus'),
-    madeWith: pick('madeWith'),
-    tags: splitTags($('fTags').value).join(', '),
-    repoName: $('fRepoName').value.trim(),
-    repoUrl: $('fRepoUrl').value.trim(),
-    note: $('fNote').value.trim(),
+    } catch (e) { /* 검사 실패하면 원래 그림 그대로 */ }
   };
-  if (form.dataset.id) row.id = form.dataset.id;
+  img.src = state.thumbs[id];
+}
+const thumbLoading = new Set();   // 지금 받는 중인 id (같은 걸 두 번 안 받게)
 
-  // 입력 확인
-  errEl.textContent = '';
-  if (!row.name) { errEl.textContent = '앱 이름을 입력해 주세요.'; $('fName').focus(); return; }
-  if (!safeUrl(row.url)) { errEl.textContent = '앱 주소는 https:// 로 시작해야 합니다.'; $('fUrl').focus(); return; }
-  if (row.repoUrl && !safeUrl(row.repoUrl)) { errEl.textContent = '코드 주소는 https:// 로 시작해야 합니다.'; $('fRepoUrl').focus(); return; }
-  const dup = STATE.apps.find(a => a.id !== row.id && a.name.trim() === row.name);
-  if (dup) { errEl.textContent = `"${row.name}" 이름의 앱이 이미 있어요${dup.archived ? ' (보관함)' : ''}.`; $('fName').focus(); return; }
-  // Gemini 키(AIza…)나 GAS 배포 주소(AKfyc…)처럼 보이는 값은 저장하지 않음
-  if (/AIza[0-9A-Za-z_\-]{20,}|AKfyc[0-9A-Za-z_\-]{20,}/.test(row.note)) { errEl.textContent = '메모에 키나 서버 주소처럼 보이는 값이 있어요. 지우고 저장해 주세요.'; $('fNote').focus(); return; }
-
-  await withLoading($('btnSave'), async () => {
-    await api('upsertApp', { app: row });
-    await loadApps();
-    closeModal();
-    renderHome();
-    showToast(row.id ? '저장했어요.' : '"' + row.name + '"을(를) 서랍에 넣었어요.');
-  });
+// 화면에 있는 그림(data-tid) 중 아직 없는 썸네일을 20장씩 받아서 채움
+async function loadVisibleThumbs() {
+  if (CONFIG.USE_DUMMY) return;
+  const ids = [...new Set([...document.querySelectorAll('img[data-tid]')].map(img => img.dataset.tid))]
+    .filter(id => !state.thumbs[id] && !thumbLoading.has(id));
+  for (let i = 0; i < ids.length; i += CONFIG.THUMB_BATCH) {
+    const batch = ids.slice(i, i + CONFIG.THUMB_BATCH);
+    batch.forEach(id => thumbLoading.add(id));
+    try {
+      const got = await store.getThumbs(batch, 400);
+      Object.keys(got || {}).forEach(id => { if (got[id]) state.thumbs[id] = got[id]; });
+      batch.forEach(id => document.querySelectorAll(`img[data-tid="${CSS.escape(id)}"]`).forEach(img => { if (state.thumbs[id]) img.src = state.thumbs[id]; }));
+      batch.forEach(fixDarkVideoThumb);
+    } catch (e) {
+      console.warn('썸네일을 못 받았어요', e);   // 그림만 회색으로 남고 앱은 계속
+    } finally {
+      batch.forEach(id => thumbLoading.delete(id));
+    }
+  }
 }
 
-// 비밀번호 바꾸기
-async function handleChangePw(e) {
-  e.preventDefault();
-  const p1 = $('newPw1').value, p2 = $('newPw2').value, errEl = $('pwErr');
-  errEl.textContent = '';
-  if (p1.length < CONFIG.MIN_PASSWORD) { errEl.textContent = CONFIG.MIN_PASSWORD + '자 이상으로 정해 주세요.'; return; }
-  if (p1 !== p2) { errEl.textContent = '두 비밀번호가 서로 다릅니다.'; return; }
-  await withLoading($('btnChangePw'), async () => {
-    const res = await api('changePassword', { newPassword: p1 });
-    STATE.token = res.token;
-    if (getSetting(CONFIG.TOKEN_KEY)) setSetting(CONFIG.TOKEN_KEY, res.token);
-    closeModal();
-    showToast('비밀번호를 바꿨어요. 다른 기기는 모두 잠겼으니 새 비밀번호로 열어 주세요.');
-  });
-}
-
-// 즐겨찾기·보관 등 바로 바뀌는 작업: 화면 먼저 바꾸고, 실패하면 되돌림
-async function quickUpdate(id, field, value, action, doneMsg) {
-  const app = STATE.apps.find(a => a.id === id);
-  if (!app) return;
-  const before = app[field];
-  app[field] = value;
-  STATE.openMenuId = '';
-  renderHome();
+// 크게 보기: 큰 그림 받기 (받는 동안은 작은 썸네일). 영상은 표지 사진이 있을 때만
+async function loadBig(m) {
+  m = posterOf(m);
+  if (CONFIG.USE_DUMMY || !m || m.type !== 'photo' || state.bigs[m.id]) return;
   try {
-    await api(action, { id, [field]: value });
-    if (doneMsg) showToast(doneMsg);
+    const got = await store.getThumbs([m.id], 1600);
+    if (got && got[m.id]) {
+      state.bigs[m.id] = got[m.id];
+      const img = document.querySelector(`#viewer img[data-big="${CSS.escape(m.id)}"]`);
+      if (img) img.src = got[m.id];
+    }
+  } catch (e) { console.warn('큰 그림을 못 받았어요', e); }
+}
+
+/** ===== 공통 도구 ===== */
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function showToast(message, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'fixed left-1/2 -translate-x-1/2 z-[60] px-4 py-3 rounded-xl text-white shadow-lg ' + (type === 'error' ? 'bg-red-600' : 'bg-slate-800');
+  el.style.bottom = 'calc(90px + env(safe-area-inset-bottom,0px))';
+  el.style.maxWidth = 'calc(100vw - 32px)';
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+// 버튼 중복 클릭 방지 + 로딩 표시
+async function withLoading(btn, task) {
+  if (!btn || btn.disabled) return;
+  const original = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '처리 중...';
+  try { return await task(); }
+  catch (err) { showToast(err.message, 'error'); }
+  finally { btn.disabled = false; btn.innerHTML = original; icons(); }
+}
+function icons() { try { window.lucide && lucide.createIcons(); } catch (e) { /* 아이콘 실패해도 앱은 동작 */ } }
+function fmtDate(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return { md: `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, '0')}`, wd: WEEK[d.getDay()] };
+}
+const kidById = id => state.kids.find(k => k.id === id);
+const dayById = id => state.days.find(d => d.id === id);
+const mediaById = id => state.media.find(m => m.id === id);
+// 숨김(hidden)·휴지통(trashed) 사진과 숨긴 스키 데이는 화면에서 뺌
+const isShown = m => m.status !== 'hidden' && m.status !== 'trashed' && (dayById(m.dayId) || {}).status !== 'hidden';
+const shownMedia = () => state.media.filter(isShown);
+const shownDays = () => state.days.filter(d => d.status !== 'hidden');
+const mediaOfDay = id => state.media.filter(m => m.dayId === id && isShown(m));
+const isAdmin = () => state.role === 'admin';
+// 스키 데이 대표 사진 (지정 없으면 첫 사진)
+const coverOf = d => mediaById(d.coverMediaId) || mediaOfDay(d.id)[0];
+
+/** ===== 저장 동작: 먼저 화면을 바꾸고(빠르게), 실패하면 되돌림 ===== */
+async function updateMedia(m, patch, okMsg) {
+  if (state.pending.has(m.id)) return;          // 저장 중이면 무시 (중복 클릭)
+  const backup = { kidIds: [...m.kidIds], isBest: m.isBest, caption: m.caption, posterId: m.posterId || '' };
+  Object.assign(m, patch);
+  state.pending.add(m.id);
+  renderViewer();
+  try {
+    await store.saveMedia(m.id, patch);
+    if (okMsg) showToast(okMsg);
   } catch (err) {
-    app[field] = before;
-    if (err.code !== 'AUTH') renderHome();
-    handleError(err);
+    Object.assign(m, backup);                    // 실패 → 원래대로
+    showToast('저장 못 했어요: ' + err.message, 'error');
+  } finally {
+    state.pending.delete(m.id);
+    renderViewer();
   }
 }
 
-// 화면 전체 클릭을 한곳에서 처리
-document.addEventListener('click', e => {
-  const t = e.target;
-
-  // 앱 열기 → 마지막으로 연 시각 기록 (실패해도 앱은 열림)
-  const open = t.closest('[data-open]');
-  if (open) {
-    const app = STATE.apps.find(a => a.id === open.dataset.open);
-    if (app) { app.lastOpenedAt = new Date().toISOString(); api('markOpened', { id: app.id }).catch(() => {}); setTimeout(renderHome, 300); }
-    return;
+async function updateDay(d, patch, okMsg) {
+  if (state.pending.has(d.id)) return;
+  const backup = { title: d.title, coverMediaId: d.coverMediaId, color: d.color || '' };
+  Object.assign(d, patch);
+  state.pending.add(d.id);
+  try {
+    await store.saveDay(d.id, patch);
+    if (okMsg) showToast(okMsg);
+  } catch (err) {
+    Object.assign(d, backup);
+    showToast('저장 못 했어요: ' + err.message, 'error');
+  } finally {
+    state.pending.delete(d.id);
+    renderHero();
+    if (document.getElementById('viewer').hidden) render(); else renderViewer();
   }
+}
 
-  // 선택 버튼 묶음
-  const segBtn = t.closest('[data-seg] [data-value]');
-  if (segBtn) {
-    const group = segBtn.parentElement.dataset.seg;
-    const wasOn = segBtn.getAttribute('aria-pressed') === 'true';
-    segBtn.parentElement.querySelectorAll('[data-value]').forEach(b => b.setAttribute('aria-pressed', String(b === segBtn)));
-    // 세부 분류는 다시 누르면 선택 해제
-    if (group === 'subCategory' && wasOn) segBtn.setAttribute('aria-pressed', 'false');
-    // 대분류를 바꾸면 세부 분류 선택지를 그 분류 것으로 바꿈
-    if (group === 'category' && !wasOn) $('subSegBox').innerHTML = subSegHtml(segBtn.dataset.value, '');
-    return;
-  }
+/** ===== 삭제·되살리기 (서버가 성공한 뒤에 화면을 바꿈) ===== */
+// mode: 'hide' = 앨범에서만 빼기(드라이브 파일 그대로) / 'trash' = 드라이브 휴지통으로
+async function removeMedia(m, mode) {
+  if (mode === 'trash') await store.trashMedia(m.id);
+  else await store.saveMedia(m.id, { status: 'hidden' });
+  m.status = mode === 'trash' ? 'trashed' : 'hidden';
+  const day = dayById(m.dayId);
+  if (day && day.coverMediaId === m.id) day.coverMediaId = '';   // 대표 사진이었으면 해제
+  state.confirmDelete = false;
+  state.viewerList = state.viewerList.filter(x => x.id !== m.id);
+  if (state.viewerIndex >= state.viewerList.length) state.viewerIndex = state.viewerList.length - 1;
+  showToast(mode === 'trash' ? '드라이브 휴지통으로 보냈어요.' : '앨범에서 뺐어요. 설정에서 되살릴 수 있어요.');
+  renderHero();
+  if (state.viewerList.length) renderViewer(); else requestCloseViewer();
+}
 
-  const cat = t.closest('[data-cat]');
-  if (cat) { STATE.category = cat.dataset.cat; STATE.sub = ''; renderHome(); return; }
-  const sub = t.closest('[data-sub]');
-  if (sub) { STATE.sub = sub.dataset.sub; renderHome(); return; }
-  const tag = t.closest('[data-tag]');
-  if (tag) { STATE.tag = STATE.tag === tag.dataset.tag ? '' : tag.dataset.tag; renderHome(); return; }
+async function hideDay(d) {
+  await store.saveDay(d.id, { status: 'hidden' });
+  d.status = 'hidden';
+  state.confirmDayDelete = false;
+  showToast('이 스키 데이를 앨범에서 뺐어요. 설정에서 되살릴 수 있어요.');
+  renderHero();
+  goBack();
+}
 
-  const el = t.closest('[data-action]');
-  const action = el ? el.dataset.action : '';
-  // 메뉴 바깥을 누르면 메뉴 닫기
-  if (STATE.openMenuId && action !== 'menu' && !t.closest('.menu')) { STATE.openMenuId = ''; renderHome(); }
-  if (!el) return;
-  const id = el.dataset.id;
+async function restoreItem(kind, id) {
+  if (kind === 'day') { await store.saveDay(id, { status: 'ok' }); dayById(id).status = 'ok'; }
+  else { await store.saveMedia(id, { status: 'ok' }); mediaById(id).status = 'ok'; }
+  showToast('되살렸어요.');
+  renderHero();
+  render();
+}
 
-  switch (action) {
-    case 'close-modal': if (el === t || el.tagName === 'BUTTON') closeModal(); break;
-    case 'add': openEditor(); break;
-    case 'menu': STATE.openMenuId = STATE.openMenuId === id ? '' : id; renderHome(); break;
-    case 'edit': STATE.openMenuId = ''; renderHome(); openEditor(id); break;
-    case 'repo': { const a = STATE.apps.find(x => x.id === id); const u = a && safeUrl(a.repoUrl); STATE.openMenuId = ''; renderHome(); if (u) window.open(u, '_blank', 'noopener'); break; }
-    case 'fav': { const a = STATE.apps.find(x => x.id === id); if (a) quickUpdate(id, 'favorite', !a.favorite, 'setFavorite'); break; }
-    case 'archive': quickUpdate(id, 'archived', true, 'setArchived', '보관함으로 옮겼어요. 보관함에서 되살릴 수 있어요.'); break;
-    case 'restore': quickUpdate(id, 'archived', false, 'setArchived', '되살렸어요.'); openArchive(); break;
-    case 'issues': STATE.onlyIssues = !STATE.onlyIssues; renderHome(); break;
-    case 'clear': STATE.query = ''; STATE.category = '전체'; STATE.sub = ''; STATE.tag = ''; STATE.onlyIssues = false; $('searchInput').value = ''; renderHome(); break;
-    case 'bad-url': showToast('이 앱의 주소가 올바르지 않아요. 수정에서 주소를 확인해 주세요.', 'error'); break;
-    case 'forget': removeSetting(CONFIG.TOKEN_KEY); closeModal(); showToast('이 기기에서 기억을 지웠어요. 다음부터는 비밀번호를 입력합니다.'); break;
-  }
-});
-
-// 폼 제출은 한곳에서
-document.addEventListener('submit', e => {
-  if (e.target.id === 'lockForm') handleUnlock(e);
-  else if (e.target.id === 'appForm') handleSave(e);
-  else if (e.target.id === 'pwForm') handleChangePw(e);
-});
-
-// 오류 화면의 다시 시도
-document.addEventListener('click', e => { if (e.target.closest('#btnRetry')) boot(); });
-
-// 상단 버튼
-$('btnAdd').addEventListener('click', () => openEditor());
-$('btnArchive').addEventListener('click', openArchive);
-$('btnSettings').addEventListener('click', openSettings);
-$('btnLock').addEventListener('click', () => {
-  if (STATE.token) api('logout').catch(() => {}); // 서버에서도 이 입장권을 지움 (실패해도 화면은 잠금)
-  STATE.token = ''; STATE.apps = []; closeModal();
-  removeSetting(CONFIG.TOKEN_KEY);
-  renderLock('login');
-});
-
-// 검색: 글자를 칠 때마다 (0.2초 쉬었다가) 다시 그림
-let searchTimer;
-$('searchInput').addEventListener('input', e => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    STATE.query = e.target.value;
-    renderHome();
-    $('searchInput').focus();
-  }, 200);
-});
-
-// 다른 탭·앱에 다녀오면 목록 새로 받기 (다른 기기에서 고친 내용 반영)
-document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState !== 'visible') return;
-  if (!STATE.token || $('homeView').hidden || $('modalRoot').innerHTML) return;
-  if (Date.now() - STATE.loadedAt < CONFIG.REFRESH_AFTER) return;
-  try { await loadApps(); if (!$('modalRoot').innerHTML) renderHome(); }
-  catch (err) { if (err.code === 'AUTH') handleError(err); /* 그 밖의 오류는 조용히 넘김: 기존 목록 유지 */ }
-});
-
-// 인터넷 연결이 끊기거나 다시 연결될 때 알려 주기
-window.addEventListener('offline', () => showToast('인터넷 연결이 끊겼어요. 저장은 연결된 뒤에 해 주세요.', 'error'));
-window.addEventListener('online', () => showToast('다시 연결됐어요.'));
-
-// Esc 키로 창·메뉴 닫기
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if ($('modalRoot').innerHTML) closeModal();
-  else if (STATE.openMenuId) { STATE.openMenuId = ''; renderHome(); }
-});
-
-boot();
