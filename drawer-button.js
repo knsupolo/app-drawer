@@ -27,6 +27,8 @@
   'use strict';
 
   // 앱서랍 주소 (바뀌면 여기 한 곳만 고치면 됨)
+  // ※ 화면 글자는 \uXXXX 로 적어 둠: 어떤 앱(구글 스크립트 포함)에서 불러도 한글이 안 깨지게.
+  //    \uc571\uc11c\ub78d\uc73c\ub85c = '앱서랍으로'
   var DRAWER_URL = 'https://knsupolo.github.io/app-drawer/';
 
   // 이미 붙어 있으면(스크립트가 두 번 들어간 경우) 또 만들지 않음
@@ -106,12 +108,12 @@
     btn.href = DRAWER_URL;
     btn.target = '_top';
     btn.rel = 'noopener';
-    btn.setAttribute('aria-label', '앱서랍으로 돌아가기');
+    btn.setAttribute('aria-label', '\uc571\uc11c\ub78d\uc73c\ub85c \ub3cc\uc544\uac00\uae30');
     btn.innerHTML = ICON;
 
     tip = document.createElement('span');
     tip.id = 'adb-tip';
-    tip.textContent = '앱서랍으로';
+    tip.textContent = '\uc571\uc11c\ub78d\uc73c\ub85c';
     btn.appendChild(tip);
 
     document.body.appendChild(btn);
@@ -149,7 +151,7 @@
     btn.addEventListener('click', function (e) {
       // 길게 누른 뒤 손을 뗀 것이면 이동하지 않음
       if (longPressed) { e.preventDefault(); longPressed = false; return; }
-      if (needConfirm() && !window.confirm('앱서랍으로 나갈까요?\n지금 쓰고 있던 내용은 저장되지 않을 수 있어요.')) {
+      if (needConfirm() && !window.confirm('\uc571\uc11c\ub78d\uc73c\ub85c \ub098\uac08\uae4c\uc694?\n\uc9c0\uae08 \uc4f0\uace0 \uc788\ub358 \ub0b4\uc6a9\uc740 \uc800\uc7a5\ub418\uc9c0 \uc54a\uc744 \uc218 \uc788\uc5b4\uc694.')) {
         e.preventDefault();
       }
     });
