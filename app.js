@@ -54,7 +54,17 @@ function setSetting(key, value) {
 }
 function removeSetting(key) {
   try { localStorage.removeItem(key); } catch (e) { /* 저장소 막힘: 무시 */ }
+  if (key === CONFIG.TOKEN_KEY) tabSession.del(); // 입장권을 지울 땐 이 탭 보관분도 같이 지움
 }
+
+// 이 탭에서만 쓰는 입장권 보관 (sessionStorage: 탭을 닫으면 사라짐)
+// 앱을 같은 탭에서 열고 돌아올 때, '기억하기'를 안 켰어도 비밀번호를 또 묻지 않게 함
+const tabSession = {
+  KEY: 'appdrawer_tab_session',
+  get() { try { return sessionStorage.getItem(this.KEY) || ''; } catch (e) { return ''; } },
+  set(v) { try { sessionStorage.setItem(this.KEY, v); } catch (e) { /* 무시 */ } },
+  del() { try { sessionStorage.removeItem(this.KEY); } catch (e) { /* 무시 */ } },
+};
 
 // 사용자 입력을 화면에 넣을 때 항상 사용 (XSS 방지)
 function escapeHtml(str) {
@@ -318,7 +328,7 @@ function badges(app) {
 function openLink(app, cls, inner) {
   const href = safeUrl(app.url);
   if (!href) return `<button class="${cls}" type="button" data-action="bad-url" aria-label="${escapeHtml(app.name)} 주소 확인 필요">${inner}</button>`;
-  return `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-open="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 열기">${inner}</a>`;
+  return `<a class="${cls}" href="${escapeHtml(href)}" data-open="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 열기">${inner}</a>`;
 }
 
 function menuHtml(app) {
@@ -445,7 +455,7 @@ function renderHome() {
         <div class="recent">${recent.map(a => {
           const href = safeUrl(a.url);
           const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : CONFIG.COLORS[0];
-          return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-open="${escapeHtml(a.id)}">
+          return href ? `<a href="${escapeHtml(href)}" data-open="${escapeHtml(a.id)}">
             <span class="mini" style="background:${color}">${escapeHtml(a.icon || '📦')}</span>${escapeHtml(a.name)} <small>${timeAgo(a.lastOpenedAt)}</small></a>` : '';
         }).join('')}</div></section>`;
     }
@@ -557,7 +567,7 @@ function openSettings() {
 
 // 첫 실행: 비밀번호가 만들어져 있는지 확인 → 잠금 화면 또는 홈
 async function boot() {
-  STATE.token = getSetting(CONFIG.TOKEN_KEY);
+  STATE.token = getSetting(CONFIG.TOKEN_KEY) || tabSession.get();
   showView('loading');
   $('loadingMsg').textContent = '서랍 여는 중...';
   // 구글 서버는 한동안 안 쓰면 잠들어서 첫 응답이 느릴 수 있음 → 안내 문구
@@ -610,6 +620,7 @@ async function handleUnlock(e) {
       : await api('login', { password: pw });
     STATE.token = res.token;
     if ($('rememberMe').checked) setSetting(CONFIG.TOKEN_KEY, res.token); else removeSetting(CONFIG.TOKEN_KEY);
+    tabSession.set(res.token); // 같은 탭에서 앱을 다녀와도 다시 안 묻게
     await loadApps();
     renderHome();
     if (isSetup) showToast('비밀번호를 만들었어요. 잊지 않게 따로 적어 두세요.');
@@ -675,6 +686,7 @@ async function handleChangePw(e) {
     const res = await api('changePassword', { newPassword: p1 });
     STATE.token = res.token;
     if (getSetting(CONFIG.TOKEN_KEY)) setSetting(CONFIG.TOKEN_KEY, res.token);
+    if (tabSession.get()) tabSession.set(res.token);
     closeModal();
     showToast('비밀번호를 바꿨어요. 다른 기기는 모두 잠겼으니 새 비밀번호로 열어 주세요.');
   });
@@ -698,6 +710,17 @@ async function quickUpdate(id, field, value, action, doneMsg) {
   }
 }
 
+// '마지막으로 연 시각' 기록: 페이지를 떠나는 중에도 서버에 닿도록 sendBeacon(되돌려 받는 답은 필요 없음)
+function markOpenedBeacon(id) {
+  try {
+    if (!CONFIG.DEMO && CONFIG.GAS_URL && navigator.sendBeacon) {
+      const body = new Blob([JSON.stringify({ action: 'markOpened', token: STATE.token, payload: { id } })], { type: 'text/plain;charset=utf-8' });
+      if (navigator.sendBeacon(CONFIG.GAS_URL, body)) return;
+    }
+  } catch (e) { /* 아래 방식으로 */ }
+  api('markOpened', { id }).catch(() => {});
+}
+
 // 화면 전체 클릭을 한곳에서 처리
 document.addEventListener('click', e => {
   const t = e.target;
@@ -706,7 +729,8 @@ document.addEventListener('click', e => {
   const open = t.closest('[data-open]');
   if (open) {
     const app = STATE.apps.find(a => a.id === open.dataset.open);
-    if (app) { app.lastOpenedAt = new Date().toISOString(); api('markOpened', { id: app.id }).catch(() => {}); setTimeout(renderHome, 300); }
+    // 앱은 같은 탭에서 열림(뒤로가기·되돌아가기가 자연스럽게) → 화면이 바뀌어도 기록이 끊기지 않게 sendBeacon 사용
+    if (app) { app.lastOpenedAt = new Date().toISOString(); markOpenedBeacon(app.id); }
     return;
   }
 
