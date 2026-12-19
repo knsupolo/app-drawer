@@ -97,6 +97,14 @@
   .tab[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .chip { display: inline-flex; align-items: center; gap: .3rem; min-height: 34px; padding: 0 .75rem; border-radius: 999px; background: var(--surface-2); color: var(--fg); font-size: .85rem; border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
   .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .chip-toggle { border: 1px dashed var(--line); background: transparent; color: var(--muted); font-weight: 600; }
+  .chip:active, .tab:active, .btn:active, .fav:active, .card:active { transform: scale(.97); }
+  .chip, .tab, .btn, .fav, .card { transition: transform .08s ease, border-color .15s ease, background .15s ease; }
+  .card { box-shadow: var(--shadow); }
+  .fav-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (min-width: 640px) { .fav-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+  .fav { padding: .85rem; }
+  .search-wrap:focus-within .input { border-color: var(--accent); }
 
   /* 상단 점검 알림 띠 */
   .alert { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border-radius: 12px; background: var(--danger-soft); color: var(--danger); font-weight: 600; border: 0; width: 100%; text-align: left; cursor: pointer; min-height: 44px; }
@@ -214,7 +222,7 @@
         </div>
       </div>
       <div class="wrap flex flex-col gap-2.5" style="padding-bottom:.75rem">
-        <div class="relative">
+        <div class="relative search-wrap">
           <i data-lucide="search" class="muted" style="position:absolute;left:.8rem;top:50%;transform:translateY(-50%);width:18px;height:18px"></i>
           <input id="searchInput" class="input" type="search" placeholder="앱 이름, 설명, 태그로 찾기" autocomplete="off" style="padding-left:2.4rem">
         </div>

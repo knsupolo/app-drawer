@@ -41,6 +41,7 @@ const STATE = {
   sub: '',              // 세부 분류 ('' = 전체)
   tag: '',              // 선택한 태그
   onlyIssues: false,    // 점검 필요한 앱만 보기
+  tagsOpen: false,      // 태그 칩 펼침 여부 (기본 접힘)
   openMenuId: '',       // 열려 있는 점 메뉴
   loadedAt: 0,          // 마지막으로 목록을 받아 온 시각
 };
@@ -423,9 +424,14 @@ function renderHome() {
   const tagCount = {};
   active.forEach(a => splitTags(a.tags).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }));
   const tags = Object.keys(tagCount).sort((x, y) => tagCount[y] - tagCount[x] || x.localeCompare(y, 'ko'));
-  $('tagChips').innerHTML = tags.map(t =>
-    `<button class="chip" type="button" data-tag="${escapeHtml(t)}" aria-pressed="${STATE.tag === t}"># ${escapeHtml(t)}</button>`
-  ).join('');
+  const TAG_PREVIEW = 8;
+  const visibleTags = STATE.tagsOpen ? tags : tags.slice(0, TAG_PREVIEW);
+  if (!STATE.tagsOpen && STATE.tag && !visibleTags.includes(STATE.tag)) visibleTags.push(STATE.tag);
+  $('tagChips').innerHTML = visibleTags.map(t =>
+    `<button class="chip" type="button" data-tag="${escapeHtml(t)}" aria-pressed="${STATE.tag === t}"># ${escapeHtml(t)} <span class="num muted">${tagCount[t]}</span></button>`
+  ).join('') + (tags.length > TAG_PREVIEW
+    ? `<button class="chip chip-toggle" type="button" data-action="toggle-tags" aria-expanded="${STATE.tagsOpen}">${STATE.tagsOpen ? '태그 접기' : '태그 ' + (tags.length - TAG_PREVIEW) + '개 더 보기'} <span aria-hidden="true">${STATE.tagsOpen ? '▴' : '▾'}</span></button>`
+    : '');
 
   // 본문 섹션
   const list = filteredApps();
@@ -770,6 +776,7 @@ document.addEventListener('click', e => {
     case 'fav': { const a = STATE.apps.find(x => x.id === id); if (a) quickUpdate(id, 'favorite', !a.favorite, 'setFavorite'); break; }
     case 'archive': quickUpdate(id, 'archived', true, 'setArchived', '보관함으로 옮겼어요. 보관함에서 되살릴 수 있어요.'); break;
     case 'restore': quickUpdate(id, 'archived', false, 'setArchived', '되살렸어요.'); openArchive(); break;
+    case 'toggle-tags': STATE.tagsOpen = !STATE.tagsOpen; renderHome(); break;
     case 'issues': STATE.onlyIssues = !STATE.onlyIssues; renderHome(); break;
     case 'clear': STATE.query = ''; STATE.category = '전체'; STATE.sub = ''; STATE.tag = ''; STATE.onlyIssues = false; $('searchInput').value = ''; renderHome(); break;
     case 'bad-url': showToast('이 앱의 주소가 올바르지 않아요. 수정에서 주소를 확인해 주세요.', 'error'); break;
