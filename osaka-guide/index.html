@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오사카 여행 가이드</title>
+<meta name="theme-color" content="#4f46e5">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="오사카 여행 가이드">
+<style>
+/* =====================================================================
+   오사카 여행 가이드 — 잠금 화면 (깃허브에 공개로 올라가는 부분은 이 파일뿐)
+   - 앱 내용은 여기 없음. 비밀번호를 맞히면 구글 스크립트 서버가 내용을 보내 줌.
+   - 비밀번호는 처음 열 때 이 화면에서 만들고, 서버에 알아볼 수 없게 바꾼 값으로만 저장됨.
+   - 받은 앱은 아래 큰 틀(iframe) 안에서 원래 모습 그대로 돌아감. 앱 기록도 원래처럼 이 기기에 저장.
+   ===================================================================== */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:16px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:#4f46e5;color:#16243d}
+#appFrame{position:fixed;inset:0;width:100%;height:100%;border:0;display:none;background:#fff}
+.lock{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+.box{background:#fff;border-radius:22px;padding:28px 22px;max-width:380px;width:100%;box-shadow:0 12px 36px rgba(0,0,0,.18);text-align:center}
+.box img{width:84px;height:84px;border-radius:20px}
+.box h1{font-size:24px;margin:12px 0 4px}
+.box p{margin:0 0 14px;color:#5b6a85;font-size:15px}
+.box input[type=password]{width:100%;height:50px;border:2px solid #d6deea;border-radius:12px;padding:0 14px;font-size:18px;margin-top:10px}
+.box input[type=password]:focus{outline:none;border-color:#4f46e5}
+.remember{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;font-size:15px;color:#5b6a85}
+.remember input{width:22px;height:22px}
+.go{width:100%;height:52px;margin-top:14px;border:0;border-radius:12px;background:#4f46e5;color:#fff;font-size:18px;font-weight:700;cursor:pointer}
+.go:disabled{opacity:.5}
+.msg{min-height:22px;margin-top:10px;font-size:14px;color:#c8371e}
+.hint{margin-top:10px;font-size:13px;color:#8090a8}
+.spin{width:40px;height:40px;border:4px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;margin:0 auto 14px}
+.loading{color:#fff;text-align:center}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<main id="screen" class="lock"><div class="loading"><div class="spin"></div>여는 중…</div></main>
+<iframe id="appFrame" title="오사카 여행 가이드" allow="clipboard-write; autoplay; geolocation"></iframe>
+
+<script>
+/** ===== CONFIG ===== */
+const CONFIG = {
+  APP: 'osaka',                    // 서버에서 이 앱을 부르는 이름표
+  GAS_URL: 'https://script.google.com/macros/s/AKfycbxx6Z_S4uUIj2c11YKjtEDRokek2ZvNWRM4DgtXHrmDu3lpZYwcEdRduF5SV99RhYpi/exec',                          // ← 구글 스크립트 웹앱 주소(…/exec). 비밀값 아님(보안은 비밀번호가 지킴)
+  TOKEN_KEY: 'osaka_token',        // '이 기기 기억'을 켰을 때 입장권 보관 칸 (비밀번호 자체는 저장 안 함)
+  CACHE_KEY: 'osaka_app_cache',    // 기억한 기기에서 빨리 열리도록 앱 내용을 담아 두는 칸
+  MIN_PASSWORD: 4,
+  TIMEOUT: 30000,
+};
+
+/** ===== 작은 도구 ===== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = {
+  get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { /* 무시 */ } },
+};
+const ss = {   // 이 탭에서만 쓰는 입장권 ('기억'을 안 켰을 때)
+  get(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* 무시 */ } },
+  del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* 무시 */ } },
+};
+let token = ls.get(CONFIG.TOKEN_KEY) || ss.get(CONFIG.TOKEN_KEY);
+const remembered = () => !!ls.get(CONFIG.TOKEN_KEY);
+
+/** ===== 서버 요청은 이 함수 하나로만 ===== */
+async function api(action, payload = {}) {
+  if (!CONFIG.GAS_URL) throw new Error('아직 서버 주소가 없어요. 설치를 마치면 열려요.');
+  if (!navigator.onLine) throw new Error('인터넷 연결이 끊겨 있어요.');
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), CONFIG.TIMEOUT);
+  try {
+    const res = await fetch(CONFIG.GAS_URL, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // CORS 오류 방지 핵심
+      body: JSON.stringify({ app: CONFIG.APP, action, token, payload }), signal: ctrl.signal,
+    });
+    let json;
+    try { json = JSON.parse(await res.text()); } catch (e) { throw new Error('서버 응답을 읽지 못했어요. 웹앱 배포 설정을 확인해 주세요.'); }
+    if (!json.ok) { const e = new Error(json.error || '문제가 생겼어요.'); if (json.code) e.code = json.code; throw e; }
+    return json.data;
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('응답이 너무 늦어요. 다시 시도해 주세요.');
+    if (err instanceof TypeError) throw new Error('서버에 연결할 수 없어요. 네트워크를 확인해 주세요.');
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
+// 앱 안에서 서버에 물어볼 때 쓰는 통로 (오사카 가이드의 '아빠 도와줘' 번역). 입장권이 있어야만 서버가 답함
+window.appApi = (action, payload) => api(action, payload);
+
+/** ===== 앱 보여 주기: 받은 내용을 큰 틀 안에 그대로 넣음 ===== */
+let shownVersion = '';
+function showApp(html, version) {
+  const f = $('appFrame');
+  f.srcdoc = html; shownVersion = version || '';
+  f.style.display = 'block'; $('screen').style.display = 'none';
+  setTimeout(() => { try { f.focus(); } catch (e) { /* 무시 */ } }, 300);
+}
+function readCache() { try { return JSON.parse(ls.get(CONFIG.CACHE_KEY) || 'null'); } catch (e) { return null; } }
+
+// 입장권이 끝났거나 지워졌을 때: 기기에 담아 둔 것도 지우고 잠금 화면으로
+function lockAgain(message) {
+  token = ''; ls.del(CONFIG.TOKEN_KEY); ss.del(CONFIG.TOKEN_KEY); ls.del(CONFIG.CACHE_KEY);
+  $('appFrame').style.display = 'none'; $('appFrame').srcdoc = ''; $('screen').style.display = 'flex';
+  start(message);
+}
+
+async function loadApp(fromLock) {
+  const cache = remembered() ? readCache() : null;
+  if (cache && cache.html && !fromLock) showApp(cache.html, cache.version);   // 기억한 기기: 담아 둔 것부터 바로
+  else if (!fromLock) $('screen').innerHTML = '<div class="loading"><div class="spin"></div>여는 중…</div>';
+  try {
+    const r = await api('getApp', { have: cache ? cache.version : '' });   // 입장권 확인 + 새 판 확인
+    if (r.same) { if (!shownVersion) showApp(cache.html, cache.version); return; }
+    if (remembered()) ls.set(CONFIG.CACHE_KEY, JSON.stringify({ version: r.version, html: r.html }));
+    if (!shownVersion) showApp(r.html, r.version);   // 이미 쓰는 중이면 새 판은 다음에 열 때 보여 줌
+  } catch (err) {
+    if (err.code === 'AUTH') return lockAgain('다시 비밀번호를 넣어 주세요.');
+    if (shownVersion) return;            // 담아 둔 앱으로 이미 쓰는 중이면 조용히 넘어감 (인터넷이 끊겨도 계속 쓰기)
+    renderLock('login', err.message);
+  }
+}
+
+/** ===== 잠금 화면 ===== */
+function renderLock(mode, message) {
+  const setup = mode === 'setup';
+  $('screen').innerHTML = `
+    <form class="box" id="lockForm" autocomplete="off">
+      <img src="icon-192.png" alt="">
+      <h1>오사카 여행 가이드</h1>
+      <p>${setup ? '처음 한 번, 이 앱에서 쓸 비밀번호를 만들어요.' : '비밀번호를 넣고 들어가요.'}</p>
+      <input type="password" id="pw1" placeholder="${setup ? '새 비밀번호 (' + CONFIG.MIN_PASSWORD + '자 이상)' : '비밀번호'}" autocomplete="${setup ? 'new-password' : 'current-password'}" required>
+      ${setup ? '<input type="password" id="pw2" placeholder="한 번 더" autocomplete="new-password" required>' : ''}
+      <label class="remember"><input type="checkbox" id="remember" checked>이 기기 기억하기</label>
+      <button class="go" id="goBtn" type="submit">${setup ? '비밀번호 만들고 들어가기' : '들어가기'}</button>
+      <div class="msg" id="msg" role="alert">${esc(message || '')}</div>
+      <div class="hint">${setup ? '만든 비밀번호는 잊지 않게 따로 적어 두세요.' : '5번 틀리면 10분 동안 잠겨요.'}</div>
+    </form>`;
+  $('lockForm').addEventListener('submit', e => { e.preventDefault(); submitLock(setup); });
+  setTimeout(() => $('pw1') && $('pw1').focus(), 50);
+}
+async function submitLock(setup) {
+  const pw = $('pw1').value, btn = $('goBtn');
+  if (setup && pw.length < CONFIG.MIN_PASSWORD) return ($('msg').textContent = '비밀번호는 ' + CONFIG.MIN_PASSWORD + '자 이상으로 만들어 주세요.');
+  if (setup && pw !== $('pw2').value) return ($('msg').textContent = '두 비밀번호가 서로 달라요.');
+  btn.disabled = true; btn.textContent = '확인 중…'; $('msg').textContent = '';
+  try {
+    const r = setup ? await api('setupPassword', { newPassword: pw }) : await api('login', { password: pw });
+    token = r.token; ls.del(CONFIG.TOKEN_KEY); ss.del(CONFIG.TOKEN_KEY); ls.del(CONFIG.CACHE_KEY);
+    if ($('remember').checked) ls.set(CONFIG.TOKEN_KEY, token); else ss.set(CONFIG.TOKEN_KEY, token);
+    btn.textContent = '여는 중…';
+    await loadApp(true);
+  } catch (err) {
+    btn.disabled = false; btn.textContent = setup ? '비밀번호 만들고 들어가기' : '들어가기';
+    if (/이미 만들어져/.test(err.message)) return renderLock('login', err.message);   // 이미 등록됐으면 만들기 화면 다시 안 띄움
+    $('msg').textContent = err.message;
+  }
+}
+
+/** ===== 시작 ===== */
+async function start(message) {
+  if (token) return loadApp(false);
+  try {
+    const s = await api('authStatus');
+    renderLock(s.hasPassword ? 'login' : 'setup', message);
+  } catch (err) {
+    $('screen').innerHTML = `<div class="box"><img src="icon-192.png" alt=""><h1>오사카 여행 가이드</h1><p>${esc(err.message)}</p><button class="go" onclick="location.reload()">다시 열기</button></div>`;
+  }
+}
+start();
+</script>
+<!-- 앱서랍으로 돌아가는 버튼 (모양은 app-drawer/drawer-button.js 한 곳에서 관리) -->
+<script src="https://knsupolo.github.io/app-drawer/drawer-button.js" defer></script>
+</body>
+</html>
