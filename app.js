@@ -3,6 +3,7 @@
  * 3단계: 구글 시트 연결. CONFIG.GAS_URL에 내 GAS 웹앱 주소를 넣으면 시트와 연결된다.
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
+ * v1.2(2026-12-28): 폴더. 새 폴더를 만들고 앱을 끌어다 넣기 / 꾹 눌러 '폴더로 옮기기'. 폴더는 시트에 저장(서버 Folders.gs).
  * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
  * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
  * 섹션 구조: CONFIG / STATE / UTIL / API / RENDER / EVENTS
@@ -30,12 +31,16 @@ const CONFIG = {
   REFRESH_AFTER: 60000,                // 다른 탭·앱에 갔다 오면, 1분 넘게 지났을 때 목록 새로 받기
   SLOW_HINT_AFTER: 5000,               // 5초 넘게 걸리면 "서버 깨우는 중" 안내
   MIN_PASSWORD: 6,
+  FOLDER_NAME_MAX: 20,                 // 폴더 이름 최대 글자 수
 };
 
 /** ===== STATE: 화면이 기억하는 값 ===== */
 const STATE = {
   token: '',            // 서버가 준 입장권(세션 토큰). 비밀번호 원문은 보관하지 않음
   apps: [],             // 서버에서 받은 앱 목록 (원본은 시트)
+  folders: [],          // 폴더 목록 (원본은 시트 'Folders')
+  foldersOk: true,      // 서버가 폴더를 지원하는지 (옛 서버면 false → 폴더 기능 숨김)
+  openFolderId: '',     // 지금 열어 둔 폴더 창
   query: '',            // 검색어
   category: '전체',     // 대분류 탭
   sub: '',              // 세부 분류 ('' = 전체)
@@ -178,12 +183,14 @@ const DEMO_DB = {
   ].map(a => {
     // lastOpenedAt 숫자 = "지금부터 몇 시간 전"을 날짜로 바꿈 (예시용)
     const now = new Date().toISOString();
-    return Object.assign({ id: uuid(), archived: false, createdAt: now, updatedAt: now }, a, {
+    return Object.assign({ id: uuid(), archived: false, folderId: '', createdAt: now, updatedAt: now }, a, {
       lastOpenedAt: a.lastOpenedAt == null ? '' : new Date(Date.now() + a.lastOpenedAt * 3600000).toISOString(),
     });
   }),
 };
-DEMO_DB.apps.push({ id: uuid(), name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
+DEMO_DB.folders = [{ id: 'demo-photo', name: '사진', sortOrder: 1, createdAt: '', updatedAt: '' }];
+DEMO_DB.apps.filter(a => a.subCategory === '포토').forEach(a => { a.folderId = 'demo-photo'; });
+DEMO_DB.apps.push({ id: uuid(), folderId: '', name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
 
 function demoApi(action, token, payload) {
   const db = DEMO_DB;
@@ -213,6 +220,23 @@ function demoApi(action, token, payload) {
     case 'setFavorite': Object.assign(find(payload.id), { favorite: !!payload.favorite, updatedAt: now }); return { ok: true };
     case 'setArchived': Object.assign(find(payload.id), { archived: !!payload.archived, updatedAt: now }); return { ok: true };
     case 'markOpened': find(payload.id).lastOpenedAt = now; return { ok: true };
+    // 폴더 (실제 서버 Folders.gs와 같은 규칙)
+    case 'listAll': return JSON.parse(JSON.stringify({ apps: db.apps, folders: db.folders }));
+    case 'saveFolder': {
+      const f = payload.folder || {};
+      const name = String(f.name || '').trim().slice(0, CONFIG.FOLDER_NAME_MAX);
+      if (!name) throw new Error('폴더 이름을 입력해 주세요.');
+      if (db.folders.some(x => x.id !== f.id && x.name === name)) throw new Error('"' + name + '" 폴더가 이미 있어요.');
+      if (f.id) { const cur = db.folders.find(x => x.id === f.id); if (!cur) throw new Error('폴더를 찾을 수 없습니다.'); cur.name = name; cur.updatedAt = now; return { id: f.id }; }
+      const id = uuid();
+      db.folders.push({ id, name, sortOrder: db.folders.reduce((m, x) => Math.max(m, x.sortOrder), 0) + 1, createdAt: now, updatedAt: now });
+      if (Array.isArray(f.appIds)) opMove(db.apps, f.appIds, id);
+      return { id };
+    }
+    case 'deleteFolder': db.apps.forEach(a => { if (a.folderId === payload.id) a.folderId = ''; }); db.folders = db.folders.filter(x => x.id !== payload.id); return { ok: true };
+    case 'moveApps': if (payload.folderId && !db.folders.some(x => x.id === payload.folderId)) throw new Error('폴더를 찾을 수 없습니다.'); opMove(db.apps, payload.ids, payload.folderId || ''); return { ok: true };
+    case 'reorderApps': opReorder(db.apps, payload.ids); return { ok: true };
+    case 'reorderFolders': opReorderFolders(db.folders, payload.ids); return { ok: true };
     default: throw new Error('알 수 없는 요청: ' + action);
   }
 }
@@ -255,7 +279,17 @@ async function api(action, payload = {}) {
 }
 
 async function loadApps() {
-  STATE.apps = await api('listApps', { includeArchived: true });
+  try {
+    const res = await api('listAll', { includeArchived: true }); // 앱 + 폴더 한 번에
+    STATE.apps = res.apps || [];
+    STATE.folders = res.folders || [];
+    STATE.foldersOk = true;
+  } catch (err) {
+    // 옛 서버(폴더 모름)면 앱 목록만 받고 폴더 기능은 숨김
+    if (err.code === 'AUTH' || !/알 수 없는 요청/.test(err.message || '')) throw err;
+    STATE.apps = await api('listApps', { includeArchived: true });
+    STATE.folders = []; STATE.foldersOk = false;
+  }
   STATE.loadedAt = Date.now();
 }
 
@@ -319,6 +353,7 @@ function iconTile(app, cls = 'card-icon') {
 function badges(app) {
   const sec = app.securityStatus || '해당 없음';
   return `<div class="badges">
+    ${folderOf(app) ? `<span class="badge folder">📁 ${escapeHtml(folderOf(app).name)}</span>` : ''}
     <span class="badge">${escapeHtml(categoryLabel(app))}</span>
     <span class="badge">${escapeHtml(app.stage)}</span>
     ${sec !== '해당 없음' ? `<span class="badge ${securityClass(sec)}">${escapeHtml(sec)}</span>` : ''}
@@ -329,7 +364,7 @@ function badges(app) {
 function openLink(app, cls, inner) {
   const href = safeUrl(app.url);
   if (!href) return `<button class="${cls}" type="button" data-action="bad-url" aria-label="${escapeHtml(app.name)} 주소 확인 필요">${inner}</button>`;
-  return `<a class="${cls}" href="${escapeHtml(href)}" data-open="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 열기">${inner}</a>`;
+  return `<a class="${cls}" href="${escapeHtml(href)}" draggable="false" data-open="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 열기">${inner}</a>`;
 }
 
 function menuHtml(app) {
@@ -337,13 +372,14 @@ function menuHtml(app) {
   const repo = safeUrl(app.repoUrl);
   return `<div class="menu" role="menu">
     <button type="button" data-action="edit" data-id="${escapeHtml(app.id)}"><i data-lucide="pencil"></i>수정</button>
+    ${STATE.foldersOk ? `<button type="button" data-action="move-folder" data-id="${escapeHtml(app.id)}"><i data-lucide="folder-input"></i>폴더로 옮기기</button>` : ''}
     ${repo ? `<button type="button" data-action="repo" data-id="${escapeHtml(app.id)}"><i data-lucide="github"></i>코드 보기</button>` : ''}
     <button type="button" data-action="archive" data-id="${escapeHtml(app.id)}"><i data-lucide="archive"></i>보관함으로</button>
   </div>`;
 }
 
 function cardHtml(app) {
-  return `<article class="card">
+  return `<article class="card"${STATE.foldersOk ? ` data-drag-app="${escapeHtml(app.id)}"` : ''}>
     ${openLink(app, 'card-link', '')}
     ${iconTile(app)}
     <div class="card-body">
@@ -436,12 +472,16 @@ function renderHome() {
   // 본문 섹션
   const list = filteredApps();
   const filtering = STATE.query || STATE.category !== '전체' || STATE.sub || STATE.tag || STATE.onlyIssues;
+  // 폴더로 묶어 보여 줄지: 검색어·태그·점검 모아 보기 중에는 폴더 없이 한 줄로 (찾기 쉽게, 카드에 📁 표시)
+  const folderView = STATE.foldersOk && !STATE.query && !STATE.tag && !STATE.onlyIssues;
   let html = '';
 
   if (!active.length) {
     html = `<div class="empty"><p style="font-weight:700;color:var(--fg)">서랍이 비어 있어요</p>
       <p style="margin:.3rem 0 1rem">첫 앱을 넣어 보세요. 이름과 주소만 있으면 됩니다.</p>
       <button class="btn btn-primary" type="button" data-action="add"><i data-lucide="plus"></i>앱 추가</button></div>`;
+  } else if (filtering && folderView) {
+    html = appsSectionHtml(list, '찾은 앱', true);
   } else if (filtering) {
     html = `<section class="flex flex-col gap-3">
       <h2 class="sec-title">찾은 앱 <span class="count num">${list.length}개</span>
@@ -465,7 +505,8 @@ function renderHome() {
             <span class="mini" style="background:${color}">${escapeHtml(a.icon || '📦')}</span>${escapeHtml(a.name)} <small>${timeAgo(a.lastOpenedAt)}</small></a>` : '';
         }).join('')}</div></section>`;
     }
-    html += `<section class="flex flex-col gap-3"><h2 class="sec-title">모든 앱 <span class="count num">${list.length}개</span></h2>
+    html += folderView ? appsSectionHtml(list, '모든 앱', false)
+      : `<section class="flex flex-col gap-3"><h2 class="sec-title">모든 앱 <span class="count num">${list.length}개</span></h2>
       <div class="app-grid">${list.map(cardHtml).join('')}</div></section>`;
   }
   $('homeSections').innerHTML = html;
@@ -480,7 +521,7 @@ function openModal(html) {
   const first = $('modalRoot').querySelector('input, select, textarea, button:not([data-action="close-modal"])');
   if (first) first.focus();
 }
-function closeModal() { $('modalRoot').innerHTML = ''; }
+function closeModal() { $('modalRoot').innerHTML = ''; STATE.openFolderId = ''; }
 
 function sheetHead(title) {
   return `<div class="sheet-head"><h2>${title}</h2>
@@ -834,6 +875,540 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if ($('modalRoot').innerHTML) closeModal();
   else if (STATE.openMenuId) { STATE.openMenuId = ''; renderHome(); }
+});
+
+/** ===== FOLDERS: 폴더 (v1.2, 2026-12-28) =====
+ * 컴퓨터처럼 '새 폴더'를 만들고 앱을 넣는다. 폴더 정보는 구글 시트(Folders 시트 + Apps 시트 folderId 칸)에
+ * 저장돼서 패드·폰·PC 어디서 열어도 같게 보인다.
+ * 넣는 방법 3가지
+ *  1) 끌어서 놓기: PC는 마우스로 바로 끌기, 패드·폰은 앱을 0.4초 꾹 누른 채 끌기
+ *     - 폴더 위에 놓기 → 그 폴더에 넣기 / 아래 '새 폴더' 칸에 놓기 → 새 폴더 만들어 넣기
+ *     - 다른 앱 위에 놓기 → 순서 바꾸기 / 폴더 안에서 위쪽 '폴더 밖으로' 칸에 놓기 → 빼기
+ *  2) 꾹 눌렀다 그냥 떼기(PC는 오른쪽 클릭) → '폴더로 옮기기' 창
+ *  3) 앱 카드 ⋯ 메뉴 → '폴더로 옮기기', 폴더 안 '+ 앱 넣기'(여러 개 한 번에)
+ */
+const PRESS_MS = 420;       // 이만큼 누르고 있으면 '잡힘'
+const MOVE_TOL_TOUCH = 10;  // 잡히기 전에 이만큼 움직이면 스크롤로 봄
+const MOVE_TOL_MOUSE = 6;   // 마우스는 이만큼 움직이면 끌기 시작
+
+const bySort = (a, b) => (Number(a.sortOrder) || 999) - (Number(b.sortOrder) || 999) || String(a.name).localeCompare(b.name, 'ko');
+function folderById(id) { return STATE.folders.find(f => f.id === id); }
+function folderOf(app) { return app && app.folderId ? folderById(app.folderId) : null; }
+function appsInFolder(fid) { return STATE.apps.filter(a => !a.archived && a.folderId === fid).sort(bySort); }
+function sortedFolders() { return STATE.folders.slice().sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)); }
+
+// 화면과 체험 서버가 같이 쓰는 계산 (서버 Folders.gs와 같은 규칙)
+function opMove(apps, ids, fid) {
+  let max = apps.reduce((m, a) => Math.max(m, Number(a.sortOrder) || 0), 0);
+  ids.forEach(id => {
+    const a = apps.find(x => x.id === id);
+    if (!a || (a.folderId || '') === fid) return;
+    a.folderId = fid; a.sortOrder = ++max; // 옮긴 곳의 맨 끝
+  });
+}
+function opReorder(apps, ids) {
+  const items = ids.map(id => apps.find(a => a.id === id)).filter(Boolean);
+  const slots = items.map(a => Number(a.sortOrder) || 0).sort((x, y) => x - y);
+  for (let i = 1; i < slots.length; i++) if (slots[i] <= slots[i - 1]) slots[i] = slots[i - 1] + 1;
+  items.forEach((a, i) => { a.sortOrder = slots[i]; });
+}
+function opReorderFolders(folders, ids) {
+  const pos = {}; ids.forEach((id, i) => { pos[id] = i + 1; });
+  let next = ids.length;
+  folders.slice().sort((a, b) => a.sortOrder - b.sortOrder).forEach(f => { f.sortOrder = pos[f.id] || ++next; });
+}
+// 일부만 보이는 상태에서 순서를 바꿨을 때: 전체 순서 안에서 그 자리들만 새 순서로 채움
+function mergeOrder(fullIds, newSubset) {
+  const set = new Set(newSubset); let k = 0;
+  return fullIds.map(id => (set.has(id) ? newSubset[k++] : id));
+}
+
+/** 폴더 카드 (앱 카드와 같은 칸에 놓임) */
+function folderTileHtml(folder, shownApps) {
+  const inside = appsInFolder(folder.id);
+  const peek = inside.slice(0, 4);
+  const icon = peek.length
+    ? `<div class="folder-icon" aria-hidden="true">${peek.map(a => {
+        const c = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : CONFIG.COLORS[0];
+        return `<span style="background:${c}">${escapeHtml(a.icon || '📦')}</span>`;
+      }).join('')}</div>`
+    : `<div class="folder-icon empty" aria-hidden="true">📁</div>`;
+  const n = shownApps ? shownApps.length : inside.length;
+  const names = (shownApps || inside).slice(0, 3).map(a => a.name).join(', ');
+  return `<article class="card folder-card" data-drag-folder="${escapeHtml(folder.id)}" data-drop-folder="${escapeHtml(folder.id)}">
+    <button class="card-link" type="button" data-action="open-folder" data-id="${escapeHtml(folder.id)}" aria-label="${escapeHtml(folder.name)} 폴더 열기"></button>
+    ${icon}
+    <div class="card-body">
+      <div class="card-name">📁 ${escapeHtml(folder.name)}</div>
+      <div class="card-desc">${n ? '앱 ' + n + '개' : '비어 있음 · 앱을 끌어다 놓아 보세요'}</div>
+      ${names ? `<div class="folder-peek">${escapeHtml(names)}${(shownApps || inside).length > 3 ? ' …' : ''}</div>` : ''}
+    </div>
+  </article>`;
+}
+
+/** '모든 앱'(또는 분류로 찾은 앱) 칸: 폴더 먼저, 그다음 폴더 밖 앱 */
+function appsSectionHtml(list, title, withClear) {
+  const showAllFolders = STATE.category === '전체' && !STATE.sub;
+  const folders = sortedFolders()
+    .map(f => ({ f, shown: list.filter(a => a.folderId === f.id) }))
+    .filter(x => showAllFolders || x.shown.length);
+  const loose = list.filter(a => !folderOf(a));
+  const head = `<h2 class="sec-title">${title} <span class="count num">${list.length}개</span>
+      <span style="margin-left:auto;display:flex;gap:.4rem">
+        <button class="chip" type="button" data-action="new-folder"><i data-lucide="folder-plus"></i>새 폴더</button>
+        ${withClear ? '<button class="chip" type="button" data-action="clear">조건 지우기</button>' : ''}
+      </span></h2>`;
+  const hint = !STATE.folders.length && list.length > 1
+    ? `<p class="hint" style="margin-top:-.4rem">새 폴더를 만든 뒤 앱을 끌어다 놓거나, 앱을 꾹 눌러(PC는 오른쪽 클릭) '폴더로 옮기기'를 골라 보세요.</p>` : '';
+  const body = folders.length || loose.length
+    ? `<div class="app-grid" data-grid="main">${folders.map(x => folderTileHtml(x.f, showAllFolders ? null : x.shown)).join('')}${loose.map(cardHtml).join('')}</div>`
+    : `<div class="empty">조건에 맞는 앱이 없어요.</div>`;
+  return `<section class="flex flex-col gap-3">${head}${hint}${body}</section>`;
+}
+
+/** 폴더 안을 보여 주는 창 */
+function openFolder(id, keepScroll) {
+  const f = folderById(id);
+  if (!f) { STATE.openFolderId = ''; closeModal(); return; }
+  STATE.openFolderId = id;
+  const prevSheet = $('modalRoot').querySelector('.sheet');
+  const scrollTop = keepScroll && prevSheet ? prevSheet.scrollTop : 0;
+  const apps = appsInFolder(id);
+  openModal(`<div data-folder-sheet="${escapeHtml(id)}">${sheetHead('📁 ' + escapeHtml(f.name))}
+    <div class="flex flex-wrap gap-2" style="margin-bottom:.8rem">
+      <button class="btn btn-primary" type="button" data-action="folder-pick" data-id="${escapeHtml(id)}"><i data-lucide="plus"></i>앱 넣기</button>
+      <button class="btn" type="button" data-action="folder-rename" data-id="${escapeHtml(id)}"><i data-lucide="pencil"></i>이름 바꾸기</button>
+      <button class="btn btn-danger" type="button" data-action="folder-delete" data-id="${escapeHtml(id)}"><i data-lucide="folder-x"></i>폴더 지우기</button>
+    </div>
+    <div class="drop-out" data-drop-out="1"><i data-lucide="log-out"></i>여기에 놓으면 폴더 밖으로</div>
+    ${apps.length ? `<p class="hint" style="margin:0 0 .6rem">끌어서 순서를 바꿔요. 꾹 눌렀다 떼면(PC는 오른쪽 클릭) 다른 폴더로 옮기거나 뺄 수 있어요.</p>
+      <div class="folder-list" data-folder-list="${escapeHtml(id)}">${apps.map(folderRowHtml).join('')}</div>`
+      : `<div class="empty">아직 비어 있어요.<br>'앱 넣기'를 누르거나, 홈에서 앱을 이 폴더 위로 끌어다 놓아 주세요.</div>`}
+  </div>`);
+  const sheet = $('modalRoot').querySelector('.sheet');
+  if (sheet && scrollTop) sheet.scrollTop = scrollTop;
+}
+
+function folderRowHtml(app) {
+  return `<div class="frow" data-drag-app="${escapeHtml(app.id)}">
+    ${openLink(app, 'card-link', '')}
+    ${iconTile(app)}
+    <div class="card-body"><div class="card-name">${escapeHtml(app.name)}</div>
+      ${app.description ? `<div class="card-desc">${escapeHtml(app.description)}</div>` : ''}</div>
+    <div class="card-actions" style="margin:0">
+      <button class="icon-btn" type="button" data-action="move-app" data-id="${escapeHtml(app.id)}" aria-label="${escapeHtml(app.name)} 옮기기"><i data-lucide="folder-input"></i></button>
+    </div>
+  </div>`;
+}
+
+/** '폴더로 옮기기' 창 (꾹 누르기·오른쪽 클릭·⋯ 메뉴에서) */
+function openMoveSheet(appId) {
+  const app = STATE.apps.find(a => a.id === appId);
+  if (!app) return;
+  const cur = app.folderId && folderById(app.folderId) ? app.folderId : '';
+  const folders = sortedFolders();
+  openModal(`${sheetHead('"' + escapeHtml(app.name) + '" 옮기기')}
+    <div class="flex flex-col gap-2">
+      ${folders.map(f => `<button class="move-opt" type="button" data-action="move-to" data-id="${escapeHtml(app.id)}" data-folder="${escapeHtml(f.id)}" aria-pressed="${f.id === cur}">
+        <span aria-hidden="true">📁</span><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escapeHtml(f.name)}</span>
+        <span class="muted num text-sm">${f.id === cur ? '지금 여기' : appsInFolder(f.id).length + '개'}</span></button>`).join('')}
+      ${cur ? `<button class="move-opt" type="button" data-action="move-to" data-id="${escapeHtml(app.id)}" data-folder=""><span aria-hidden="true">↩️</span>폴더 밖으로 빼기</button>` : ''}
+      ${!folders.length ? '<p class="muted">아직 폴더가 없어요. 아래에서 새로 만들어 넣어 주세요.</p>' : ''}
+    </div>
+    <form id="newFolderForm" class="flex flex-col gap-2" style="margin-top:1rem" data-apps="${escapeHtml(app.id)}" novalidate>
+      <label for="nfName" style="font-weight:600;font-size:.85rem">새 폴더 만들어 넣기</label>
+      <div class="flex gap-2"><input id="nfName" class="input" maxlength="${CONFIG.FOLDER_NAME_MAX}" placeholder="예: 아이 학습">
+        <button class="btn btn-primary" type="submit">만들기</button></div>
+      <p id="nfErr" class="err" role="alert"></p>
+    </form>`);
+}
+
+/** 새 폴더 / 이름 바꾸기 창 */
+function openFolderName(opts) {
+  const f = opts.id ? folderById(opts.id) : null;
+  openModal(`${sheetHead(f ? '폴더 이름 바꾸기' : '새 폴더')}
+    <form id="newFolderForm" class="flex flex-col gap-3" data-id="${escapeHtml(f ? f.id : '')}" data-apps="${escapeHtml((opts.appIds || []).join(','))}" novalidate>
+      <div class="field"><label for="nfName">폴더 이름</label>
+        <input id="nfName" class="input" maxlength="${CONFIG.FOLDER_NAME_MAX}" value="${escapeHtml(f ? f.name : '')}" placeholder="예: 아이 학습">
+        <p class="hint">${CONFIG.FOLDER_NAME_MAX}자까지.${opts.appIds && opts.appIds.length ? ' 만들면 끌어 온 앱이 바로 들어가요.' : ''}</p></div>
+      <p id="nfErr" class="err" role="alert"></p>
+      <div class="flex gap-2 justify-end">
+        <button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-primary" type="submit">${f ? '바꾸기' : '만들기'}</button>
+      </div>
+    </form>`);
+}
+
+/** 폴더 지우기 확인 */
+function openFolderDelete(id) {
+  const f = folderById(id);
+  if (!f) return;
+  const n = appsInFolder(id).length;
+  openModal(`${sheetHead('폴더 지우기')}
+    <p style="margin-bottom:1rem">"${escapeHtml(f.name)}" 폴더를 지울까요? ${n ? '안에 있는 앱 ' + n + '개는 지워지지 않고 폴더 밖으로 나와요.' : '빈 폴더예요.'}</p>
+    <div class="flex gap-2 justify-end">
+      <button class="btn" type="button" data-action="open-folder" data-id="${escapeHtml(id)}">취소</button>
+      <button class="btn btn-danger" type="button" data-action="folder-delete-yes" data-id="${escapeHtml(id)}">폴더 지우기</button>
+    </div>`);
+}
+
+/** 폴더에 여러 앱 한 번에 넣기 */
+function openFolderPicker(fid) {
+  const f = folderById(fid);
+  if (!f) return;
+  const cands = STATE.apps.filter(a => !a.archived && a.folderId !== fid).sort((a, b) => (folderOf(a) ? 1 : 0) - (folderOf(b) ? 1 : 0) || bySort(a, b));
+  openModal(`${sheetHead('"' + escapeHtml(f.name) + '"에 넣을 앱')}
+    <form id="pickForm" class="flex flex-col gap-2" data-folder="${escapeHtml(fid)}" novalidate>
+      ${cands.length ? cands.map(a => {
+        const other = folderOf(a);
+        return `<label class="pick-row">
+          <input type="checkbox" name="pick" value="${escapeHtml(a.id)}">
+          ${iconTile(a, 'card-icon mini-icon')}
+          <span style="flex:1;min-width:0"><span class="card-name">${escapeHtml(a.name)}</span>
+            ${other ? `<span class="card-desc">지금 📁 ${escapeHtml(other.name)}에 있음</span>` : ''}</span>
+        </label>`;
+      }).join('') : '<div class="empty">넣을 수 있는 앱이 없어요.</div>'}
+      <div class="flex gap-2 justify-end" style="margin-top:.6rem">
+        <button class="btn" type="button" data-action="open-folder" data-id="${escapeHtml(fid)}">취소</button>
+        ${cands.length ? '<button class="btn btn-primary" type="submit">넣기</button>' : ''}
+      </div>
+    </form>`);
+}
+
+/** 폴더 작업 공통: 화면 먼저 바꾸고 서버에 저장, 실패하면 서버 내용으로 되돌림 */
+function rerenderAll() {
+  if (!$('homeView').hidden) renderHome();
+  if (STATE.openFolderId && $('modalRoot').querySelector('[data-folder-sheet]')) openFolder(STATE.openFolderId, true);
+}
+async function folderSync(localChange, call, doneMsg) {
+  if (localChange) localChange();
+  rerenderAll();
+  try {
+    await call();
+    if (doneMsg) showToast(doneMsg);
+  } catch (err) {
+    handleError(err);
+    if (err && err.code === 'AUTH') return;
+    try { await loadApps(); rerenderAll(); } catch (e) { /* 다음 새로고침 때 맞춰짐 */ }
+  }
+}
+
+function moveAppsTo(ids, fid, msg) {
+  const f = fid ? folderById(fid) : null;
+  return folderSync(() => opMove(STATE.apps, ids, fid), () => api('moveApps', { ids, folderId: fid }),
+    msg || (fid ? '📁 ' + (f ? f.name : '폴더') + '에 넣었어요.' : '폴더 밖으로 뺐어요.'));
+}
+
+async function handleFolderForm(e) {
+  e.preventDefault();
+  const form = e.target;
+  const name = $('nfName').value.replace(/[<>]/g, '').trim().slice(0, CONFIG.FOLDER_NAME_MAX);
+  const errEl = $('nfErr');
+  const id = form.dataset.id || '';
+  const appIds = (form.dataset.apps || '').split(',').filter(Boolean);
+  errEl.textContent = '';
+  if (!name) { errEl.textContent = '폴더 이름을 입력해 주세요.'; $('nfName').focus(); return; }
+  if (STATE.folders.some(f => f.id !== id && f.name === name)) { errEl.textContent = '"' + name + '" 폴더가 이미 있어요.'; return; }
+  const btn = form.querySelector('[type="submit"]');
+  if (id) { // 이름 바꾸기
+    const f = folderById(id);
+    closeModal();
+    openFolder(id);
+    return folderSync(() => { f.name = name; }, () => api('saveFolder', { folder: { id, name } }), '이름을 바꿨어요.');
+  }
+  await withLoading(btn, async () => {
+    const res = await api('saveFolder', { folder: { name, appIds } });
+    await loadApps();
+    closeModal();
+    if (appIds.length) { STATE.openFolderId = ''; renderHome(); showToast('📁 ' + name + ' 폴더를 만들고 넣었어요.'); }
+    else { renderHome(); openFolder(res.id); showToast('📁 ' + name + ' 폴더를 만들었어요. 앱을 넣어 보세요.'); }
+  });
+}
+
+async function handlePickForm(e) {
+  e.preventDefault();
+  const fid = e.target.dataset.folder;
+  const ids = Array.from(e.target.querySelectorAll('input[name="pick"]:checked')).map(i => i.value);
+  if (!ids.length) { showToast('넣을 앱을 골라 주세요.', 'error'); return; }
+  openFolder(fid);
+  moveAppsTo(ids, fid, '앱 ' + ids.length + '개를 넣었어요.');
+}
+
+/** ===== 끌어서 놓기 (마우스 + 터치) ===== */
+const DRAG = { s: null, suppressUntil: 0, lastTouch: 0 };
+
+function dragSourceOf(target) {
+  if (!STATE.foldersOk || !target || !target.closest) return null;
+  if (target.closest('.card-actions, .menu, input, textarea')) return null;
+  const el = target.closest('[data-drag-app], [data-drag-folder]');
+  if (!el || el.closest('.drag-ghost')) return null;
+  return el;
+}
+
+function newDrag(el, x, y, touch) {
+  const inSheet = !!el.closest('.sheet');
+  return {
+    el, touch, x0: x, y0: y, x, y, armed: !touch, active: false, timer: 0,
+    kind: el.dataset.dragApp ? 'app' : 'folder',
+    id: el.dataset.dragApp || el.dataset.dragFolder,
+    ctx: inSheet ? 'folder' : 'main',
+    scroller: inSheet ? el.closest('.sheet') : null,
+    ghost: null, bar: null, target: null, place: '', raf: 0,
+  };
+}
+
+function startDrag(s) {
+  s.active = true;
+  STATE.openMenuId = '';
+  document.querySelectorAll('.menu').forEach(m => m.remove());
+  const r = s.el.getBoundingClientRect();
+  s.dx = s.x - r.left; s.dy = s.y - r.top;
+  const g = s.el.cloneNode(true);
+  g.removeAttribute('data-drag-app'); g.removeAttribute('data-drag-folder'); g.removeAttribute('data-drop-folder');
+  g.classList.remove('press-armed');
+  g.classList.add('drag-ghost');
+  g.style.width = r.width + 'px';
+  g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+  document.body.appendChild(g);
+  s.ghost = g;
+  s.el.classList.remove('press-armed');
+  s.el.classList.add('drag-src');
+  document.body.classList.add('is-dragging');
+  if (s.kind === 'app' && s.ctx === 'main') {
+    const bar = document.createElement('div');
+    bar.className = 'drop-bar'; bar.dataset.dropNew = '1';
+    bar.innerHTML = '<span aria-hidden="true">📁＋</span>여기에 놓으면 새 폴더';
+    document.body.appendChild(bar);
+    s.bar = bar;
+  }
+  const loop = () => { if (!s.active) return; autoScroll(s); s.raf = requestAnimationFrame(loop); };
+  s.raf = requestAnimationFrame(loop);
+}
+
+function autoScroll(s) {
+  const EDGE = 80, STEP = 14;
+  if (s.scroller) {
+    const r = s.scroller.getBoundingClientRect();
+    if (s.y < r.top + EDGE) s.scroller.scrollTop -= STEP;
+    else if (s.y > r.bottom - EDGE) s.scroller.scrollTop += STEP;
+  } else {
+    if (s.y < EDGE + 40) window.scrollBy(0, -STEP);
+    else if (s.y > window.innerHeight - EDGE) window.scrollBy(0, STEP);
+  }
+  findTarget(s);
+}
+
+function clearTarget(s) {
+  if (s.target) s.target.classList.remove('drop-into', 'drop-before', 'drop-after');
+  s.target = null; s.place = '';
+}
+
+function findTarget(s) {
+  const under = document.elementFromPoint(s.x, s.y);
+  let t = null, place = '';
+  if (under && under.closest) {
+    if (s.ctx === 'main' && s.kind === 'app') {
+      t = under.closest('[data-drop-new]') || under.closest('#homeSections [data-drop-folder]');
+      if (t) place = 'into';
+      else { t = under.closest('#homeSections [data-grid="main"] [data-drag-app]'); if (t) place = 'reorder'; }
+    } else if (s.ctx === 'main' && s.kind === 'folder') {
+      t = under.closest('#homeSections [data-drop-folder]'); if (t) place = 'reorder';
+    } else if (s.ctx === 'folder' && s.kind === 'app') {
+      t = under.closest('[data-drop-out]');
+      if (t) place = 'into';
+      else { t = under.closest('[data-folder-list] [data-drag-app]'); if (t) place = 'reorder'; }
+    }
+  }
+  if (t === s.el) { t = null; place = ''; }
+  let side = '';
+  if (t && place === 'reorder') {
+    const r = t.getBoundingClientRect();
+    const singleCol = s.ctx === 'folder' || r.width > (t.parentElement.getBoundingClientRect().width * 0.6);
+    side = singleCol ? (s.y < r.top + r.height / 2 ? 'before' : 'after') : (s.x < r.left + r.width / 2 ? 'before' : 'after');
+  }
+  if (t !== s.target || side !== s.side) {
+    clearTarget(s);
+    if (t) { t.classList.add(place === 'into' ? 'drop-into' : 'drop-' + side); s.target = t; s.place = place; }
+    s.side = side;
+  }
+}
+
+function moveDrag(s, x, y) {
+  s.x = x; s.y = y;
+  if (!s.active) return;
+  s.ghost.style.left = (x - s.dx) + 'px';
+  s.ghost.style.top = (y - s.dy) + 'px';
+  findTarget(s);
+}
+
+function endDrag(s, drop) {
+  clearTimeout(s.timer);
+  if (s.el) s.el.classList.remove('press-armed', 'drag-src');
+  if (!s.active) return;
+  s.active = false;
+  cancelAnimationFrame(s.raf);
+  if (s.ghost) s.ghost.remove();
+  if (s.bar) s.bar.remove();
+  document.body.classList.remove('is-dragging');
+  const target = s.target, place = s.place, side = s.side;
+  clearTarget(s);
+  DRAG.suppressUntil = Date.now() + 450;
+  if (!drop || !target) return;
+  doDrop(s, target, place, side);
+}
+
+function doDrop(s, target, place, side) {
+  if (s.kind === 'app' && place === 'into') {
+    if (target.dataset.dropNew) return openFolderName({ appIds: [s.id] });
+    if (target.dataset.dropOut) return moveAppsTo([s.id], '');
+    if (target.dataset.dropFolder) return moveAppsTo([s.id], target.dataset.dropFolder);
+  }
+  if (place !== 'reorder') return;
+  const grid = target.parentElement;
+  const attr = s.kind === 'app' ? 'dragApp' : 'dragFolder';
+  const sel = s.kind === 'app' ? '[data-drag-app]' : '[data-drag-folder]';
+  const ids = Array.from(grid.querySelectorAll(':scope > ' + sel)).map(el => el.dataset[attr]).filter(id => id !== s.id);
+  const tid = target.dataset[attr];
+  let at = ids.indexOf(tid);
+  if (at === -1) return;
+  if (side === 'after') at += 1;
+  ids.splice(at, 0, s.id);
+  if (s.kind === 'app') {
+    folderSync(() => opReorder(STATE.apps, ids), () => api('reorderApps', { ids }));
+  } else {
+    const full = mergeOrder(sortedFolders().map(f => f.id), ids);
+    folderSync(() => opReorderFolders(STATE.folders, full), () => api('reorderFolders', { ids: full }));
+  }
+}
+
+// 꾹 눌렀다 그냥 뗐을 때(또는 오른쪽 클릭): 메뉴 창
+function pressMenu(s) {
+  if (s.kind === 'app') openMoveSheet(s.id);
+  else openFolder(s.id);
+}
+
+// --- 마우스 ---
+document.addEventListener('mousedown', e => {
+  if (e.button !== 0 || Date.now() - DRAG.lastTouch < 900) return;
+  const el = dragSourceOf(e.target);
+  if (el) DRAG.s = newDrag(el, e.clientX, e.clientY, false);
+});
+document.addEventListener('mousemove', e => {
+  const s = DRAG.s;
+  if (!s || s.touch) return;
+  if (!s.active) {
+    if (Math.hypot(e.clientX - s.x0, e.clientY - s.y0) < MOVE_TOL_MOUSE) return;
+    s.x = e.clientX; s.y = e.clientY;
+    startDrag(s);
+  }
+  e.preventDefault();
+  moveDrag(s, e.clientX, e.clientY);
+});
+document.addEventListener('mouseup', () => {
+  const s = DRAG.s;
+  if (!s || s.touch) return;
+  DRAG.s = null;
+  if (s.active) endDrag(s, true);
+});
+// 링크·그림을 브라우저가 따로 끌어가지 않게
+document.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-drag-app], [data-drag-folder]')) e.preventDefault(); });
+// PC 오른쪽 클릭 = 꾹 누르기 메뉴 (터치 기기의 길게 누르기 메뉴는 막기만 함)
+document.addEventListener('contextmenu', e => {
+  const el = dragSourceOf(e.target);
+  if (!el) return;
+  e.preventDefault();
+  if (Date.now() - DRAG.lastTouch < 1500) return;
+  pressMenu(newDrag(el, e.clientX, e.clientY, false));
+});
+
+// --- 터치 (패드·폰): 0.4초 꾹 → 잡힘 → 끌기 / 그냥 떼면 메뉴 ---
+document.addEventListener('touchstart', e => {
+  DRAG.lastTouch = Date.now();
+  if (DRAG.s && DRAG.s.touch) { endDrag(DRAG.s, false); DRAG.s = null; }
+  if (e.touches.length !== 1) return;
+  const el = dragSourceOf(e.target);
+  if (!el) return;
+  const t = e.touches[0];
+  const s = DRAG.s = newDrag(el, t.clientX, t.clientY, true);
+  s.timer = setTimeout(() => {
+    if (DRAG.s !== s) return;
+    s.armed = true;
+    el.classList.add('press-armed');
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) { /* 진동 없는 기기 */ }
+  }, PRESS_MS);
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  const s = DRAG.s;
+  if (!s || !s.touch) return;
+  const t = e.touches[0];
+  if (!s.armed) {
+    if (Math.hypot(t.clientX - s.x0, t.clientY - s.y0) > MOVE_TOL_TOUCH) { clearTimeout(s.timer); DRAG.s = null; } // 스크롤
+    return;
+  }
+  if (e.cancelable) e.preventDefault(); // 잡힌 뒤에는 화면이 밀리지 않게
+  if (!s.active) { s.x = t.clientX; s.y = t.clientY; startDrag(s); }
+  moveDrag(s, t.clientX, t.clientY);
+}, { passive: false });
+document.addEventListener('touchend', e => {
+  DRAG.lastTouch = Date.now();
+  const s = DRAG.s;
+  if (!s || !s.touch) return;
+  DRAG.s = null;
+  clearTimeout(s.timer);
+  if (s.active) { if (e.cancelable) e.preventDefault(); endDrag(s, true); }
+  else if (s.armed) { if (e.cancelable) e.preventDefault(); s.el.classList.remove('press-armed'); DRAG.suppressUntil = Date.now() + 300; pressMenu(s); }
+}, { passive: false });
+document.addEventListener('touchcancel', () => {
+  const s = DRAG.s;
+  DRAG.s = null;
+  if (s) endDrag(s, false);
+});
+// 끌고 난 직후의 클릭(앱이 열리는 것)은 막음
+window.addEventListener('click', e => {
+  if (Date.now() < DRAG.suppressUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && DRAG.s) { const s = DRAG.s; DRAG.s = null; endDrag(s, false); }
+});
+window.addEventListener('blur', () => { const s = DRAG.s; DRAG.s = null; if (s) endDrag(s, false); });
+
+// 폴더 관련 버튼 (화면 전체 클릭 처리와 따로)
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-action]');
+  if (!el) return;
+  const id = el.dataset.id;
+  switch (el.dataset.action) {
+    case 'new-folder': openFolderName({}); break;
+    case 'open-folder': openFolder(id); break;
+    case 'folder-pick': openFolderPicker(id); break;
+    case 'folder-rename': openFolderName({ id }); break;
+    case 'folder-delete': openFolderDelete(id); break;
+    case 'folder-delete-yes': {
+      const f = folderById(id);
+      STATE.openFolderId = '';
+      closeModal();
+      folderSync(() => {
+        STATE.apps.forEach(a => { if (a.folderId === id) a.folderId = ''; });
+        STATE.folders = STATE.folders.filter(x => x.id !== id);
+      }, () => api('deleteFolder', { id }), '"' + (f ? f.name : '') + '" 폴더를 지웠어요. 안의 앱은 밖으로 나왔어요.');
+      break;
+    }
+    case 'move-folder': STATE.openMenuId = ''; renderHome(); openMoveSheet(id); break;
+    case 'move-app': openMoveSheet(id); break;
+    case 'move-to': {
+      const fid = el.dataset.folder || '';
+      const back = STATE.openFolderId;
+      closeModal();
+      moveAppsTo([id], fid);
+      if (back && folderById(back)) openFolder(back);
+      else STATE.openFolderId = '';
+      break;
+    }
+  }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'newFolderForm') handleFolderForm(e);
+  else if (e.target.id === 'pickForm') handlePickForm(e);
 });
 
 boot();
