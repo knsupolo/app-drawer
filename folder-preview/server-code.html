@@ -1,0 +1,198 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Folders.gs</title></head><body><p>앱서랍 서버 폴더 기능 코드 (Folders.gs) — 복사용</p><textarea id="code" style="width:100%;height:80vh;font-family:monospace">/**
+ * 앱서랍 — 폴더 기능 (Folders.gs)  v1.2 (2026-12-28)
+ *
+ * Code.gs는 그대로 두고 이 파일이 폴더 기능만 덧붙인다.
+ * ▶ 되돌리기: 이 파일을 지우고 [배포 → 배포 관리]에서 이전 버전으로 되돌리면 원래대로.
+ *
+ * ▶ 저장 위치 (구글 시트 → 패드·폰·PC 어디서 열어도 같은 폴더)
+ *   - Apps 시트 맨 오른쪽 &#x27;folderId&#x27; 칸 : 그 앱이 들어 있는 폴더 id (비어 있으면 폴더 밖)
+ *   - Folders 시트 : 폴더 목록 (id, name, sortOrder, createdAt, updatedAt)
+ *   둘 다 없으면 처음 읽을 때 자동으로 만든다. 기존 앱 데이터는 건드리지 않음.
+ *
+ * ▶ 새 요청
+ *   listAll        : 앱 목록 + 폴더 목록 한 번에
+ *   saveFolder     : 폴더 만들기(이름, 넣을 앱들) / 이름 바꾸기
+ *   deleteFolder   : 폴더 지우기 (안의 앱은 폴더 밖으로 나옴, 앱은 지우지 않음)
+ *   moveApps       : 앱을 폴더에 넣기 / 폴더에서 빼기 (folderId = &#x27;&#x27; 이면 빼기)
+ *   reorderApps    : 앱 순서 바꾸기 (보낸 앱들끼리만 자리를 바꿈)
+ *   reorderFolders : 폴더 순서 바꾸기
+ */
+
+/** ===== CONFIG ===== */
+const FOLDER_SHEET_NAME = &#x27;Folders&#x27;;
+const FOLDER_HEADERS = [&#x27;id&#x27;, &#x27;name&#x27;, &#x27;sortOrder&#x27;, &#x27;createdAt&#x27;, &#x27;updatedAt&#x27;];
+const FOLDER_NAME_MAX = 20;
+const MAX_FOLDERS = 50;
+
+// Code.gs의 칸 목록에 folderId를 더함 → 앱 목록에 같이 실려 나가고, 시트에 없으면 자동으로 생김
+if (HEADERS.indexOf(&#x27;folderId&#x27;) === -1) HEADERS.push(&#x27;folderId&#x27;);
+if (AUTO_ADD_HEADERS.indexOf(&#x27;folderId&#x27;) === -1) AUTO_ADD_HEADERS.push(&#x27;folderId&#x27;);
+
+// Code.gs의 요청 목록에 폴더 요청을 더함 (모두 입장권 확인 뒤에만 실행됨)
+ROUTES.listAll = () =&gt; ({ apps: listApps_(), folders: listFolders_() });
+ROUTES.saveFolder = (p) =&gt; withLock_(() =&gt; saveFolder_(p.folder));
+ROUTES.deleteFolder = (p) =&gt; withLock_(() =&gt; deleteFolder_(p.id));
+ROUTES.moveApps = (p) =&gt; withLock_(() =&gt; moveApps_(p.ids, p.folderId));
+ROUTES.reorderApps = (p) =&gt; withLock_(() =&gt; reorderApps_(p.ids));
+ROUTES.reorderFolders = (p) =&gt; withLock_(() =&gt; reorderFolders_(p.ids));
+
+/** ===== 폴더 시트 읽기 ===== */
+function getFolderSheet_() {
+  const id = getProp_(&#x27;SHEET_ID&#x27;);
+  if (!id) throw new Error(&#x27;서버 준비가 안 됐습니다. Apps Script에서 setup을 먼저 실행해 주세요.&#x27;);
+  const ss = SpreadsheetApp.openById(id);
+  let sh = ss.getSheetByName(FOLDER_SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(FOLDER_SHEET_NAME);
+    sh.getRange(1, 1, 1, FOLDER_HEADERS.length).setValues([FOLDER_HEADERS]).setFontWeight(&#x27;bold&#x27;);
+    sh.setFrozenRows(1);
+    sh.getRange(2, 1, sh.getMaxRows() - 1, FOLDER_HEADERS.length).setNumberFormat(&#x27;@&#x27;);
+  }
+  return sh;
+}
+
+function readFolders_(sh) {
+  const values = sh.getDataRange().getValues();
+  const headers = values.shift().map(String);
+  const rows = values
+    .map(function (r, i) {
+      const o = { _row: i + 2 };
+      headers.forEach(function (h, j) { o[h] = r[j] instanceof Date ? r[j].toISOString() : (r[j] == null ? &#x27;&#x27; : String(r[j])); });
+      o.sortOrder = Number(o.sortOrder) || 0;
+      return o;
+    })
+    .filter(function (o) { return o.id; });
+  return { headers: headers, rows: rows };
+}
+
+function listFolders_() {
+  return readFolders_(getFolderSheet_()).rows
+    .sort(function (a, b) { return a.sortOrder - b.sortOrder; })
+    .map(function (o) { return { id: o.id, name: o.name, sortOrder: o.sortOrder, createdAt: o.createdAt, updatedAt: o.updatedAt }; });
+}
+
+function cleanFolderName_(name) {
+  const n = String(name == null ? &#x27;&#x27; : name).replace(/[&lt;&gt;]/g, &#x27;&#x27;).trim().slice(0, FOLDER_NAME_MAX);
+  if (!n) throw new Error(&#x27;폴더 이름을 입력해 주세요.&#x27;);
+  return n;
+}
+
+/** ===== 폴더 만들기 · 이름 바꾸기 ===== */
+function saveFolder_(input) {
+  if (!input || typeof input !== &#x27;object&#x27;) throw new Error(&#x27;저장할 폴더가 없습니다.&#x27;);
+  const sh = getFolderSheet_();
+  const all = readFolders_(sh);
+  const name = cleanFolderName_(input.name);
+  const now = nowIso_();
+  const dup = all.rows.filter(function (r) { return r.id !== String(input.id || &#x27;&#x27;) &amp;&amp; r.name === name; })[0];
+  if (dup) throw new Error(&#x27;&quot;&#x27; + name + &#x27;&quot; 폴더가 이미 있어요.&#x27;);
+
+  if (input.id) {
+    const cur = all.rows.filter(function (r) { return r.id === String(input.id); })[0];
+    if (!cur) throw new Error(&#x27;폴더를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.&#x27;);
+    sh.getRange(cur._row, all.headers.indexOf(&#x27;name&#x27;) + 1).setValue(name);
+    sh.getRange(cur._row, all.headers.indexOf(&#x27;updatedAt&#x27;) + 1).setValue(now);
+    return { id: cur.id };
+  }
+  if (all.rows.length &gt;= MAX_FOLDERS) throw new Error(&#x27;폴더는 &#x27; + MAX_FOLDERS + &#x27;개까지 만들 수 있어요.&#x27;);
+  const maxOrder = all.rows.reduce(function (m, r) { return Math.max(m, r.sortOrder); }, 0);
+  const row = { id: Utilities.getUuid(), name: name, sortOrder: maxOrder + 1, createdAt: now, updatedAt: now };
+  sh.appendRow(all.headers.map(function (h) { return toCell_(row[h]); }));
+  if (Array.isArray(input.appIds) &amp;&amp; input.appIds.length) moveApps_(input.appIds, row.id);
+  return { id: row.id };
+}
+
+/** ===== 폴더 지우기: 안의 앱은 폴더 밖으로 (앱 자체는 그대로) ===== */
+function deleteFolder_(id) {
+  id = String(id || &#x27;&#x27;);
+  const sh = getFolderSheet_();
+  const all = readFolders_(sh);
+  const cur = all.rows.filter(function (r) { return r.id === id; })[0];
+  if (!cur) throw new Error(&#x27;폴더를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.&#x27;);
+  // 앱들의 folderId 비우기
+  const apps = readAll_(getSheet_());
+  const ids = apps.rows.filter(function (r) { return String(r.folderId || &#x27;&#x27;) === id; }).map(function (r) { return r.id; });
+  if (ids.length) setAppColumn_(&#x27;folderId&#x27;, ids.reduce(function (m, k) { m[k] = &#x27;&#x27;; return m; }, {}));
+  sh.deleteRow(cur._row);
+  return { ok: true, released: ids.length };
+}
+
+/** ===== 앱을 폴더에 넣기 / 빼기 ===== */
+function moveApps_(ids, folderId) {
+  if (!Array.isArray(ids) || !ids.length) throw new Error(&#x27;옮길 앱이 없습니다.&#x27;);
+  folderId = String(folderId || &#x27;&#x27;);
+  if (folderId) {
+    const exists = readFolders_(getFolderSheet_()).rows.some(function (r) { return r.id === folderId; });
+    if (!exists) throw new Error(&#x27;폴더를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.&#x27;);
+  }
+  const all = readAll_(getSheet_());
+  const known = all.rows.reduce(function (m, r) { m[r.id] = r; return m; }, {});
+  let maxOrder = all.rows.reduce(function (m, r) { return Math.max(m, Number(r.sortOrder) || 0); }, 0);
+  const folderMap = {};
+  const orderMap = {};
+  ids.map(String).forEach(function (id) {
+    if (!known[id]) throw new Error(&#x27;앱을 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.&#x27;);
+    if (String(known[id].folderId || &#x27;&#x27;) === folderId) return; // 이미 그 자리
+    folderMap[id] = folderId;
+    orderMap[id] = ++maxOrder; // 옮긴 곳의 맨 끝으로
+  });
+  setAppColumn_(&#x27;folderId&#x27;, folderMap);
+  setAppColumn_(&#x27;sortOrder&#x27;, orderMap);
+  return { ok: true };
+}
+
+/** ===== 앱 순서: 보낸 앱들이 원래 쓰던 순서 번호를 새 순서대로 나눠 가짐 ===== */
+function reorderApps_(ids) {
+  if (!Array.isArray(ids) || ids.length &lt; 2) return { ok: true };
+  ids = ids.map(String);
+  const all = readAll_(getSheet_());
+  const known = all.rows.reduce(function (m, r) { m[r.id] = r; return m; }, {});
+  ids.forEach(function (id) { if (!known[id]) throw new Error(&#x27;앱을 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.&#x27;); });
+  const slots = ids.map(function (id) { return Number(known[id].sortOrder) || 0; }).sort(function (a, b) { return a - b; });
+  // 같은 번호가 겹쳐 있으면 순서가 안 바뀌므로 겹치지 않게 벌림
+  for (let i = 1; i &lt; slots.length; i++) if (slots[i] &lt;= slots[i - 1]) slots[i] = slots[i - 1] + 1;
+  const map = {};
+  ids.forEach(function (id, i) { map[id] = slots[i]; });
+  setAppColumn_(&#x27;sortOrder&#x27;, map);
+  return { ok: true };
+}
+
+function reorderFolders_(ids) {
+  if (!Array.isArray(ids)) throw new Error(&#x27;폴더 순서가 없습니다.&#x27;);
+  const sh = getFolderSheet_();
+  const all = readFolders_(sh);
+  const col = all.headers.indexOf(&#x27;sortOrder&#x27;) + 1;
+  const pos = {};
+  ids.map(String).forEach(function (id, i) { pos[id] = i + 1; });
+  let next = ids.length;
+  all.rows
+    .sort(function (a, b) { return a.sortOrder - b.sortOrder; })
+    .forEach(function (r) {
+      const v = pos[r.id] || ++next;
+      if (v !== r.sortOrder) sh.getRange(r._row, col).setValue(String(v));
+    });
+  return { ok: true };
+}
+
+/** Apps 시트의 한 칸을 여러 앱에 한 번에 쓰기 (map: 앱 id → 새 값) */
+function setAppColumn_(header, map) {
+  if (!map || !Object.keys(map).length) return;
+  const sh = getSheet_();
+  const all = readAll_(sh);
+  const idCol = all.headers.indexOf(&#x27;id&#x27;);
+  const col = all.headers.indexOf(header);
+  if (col === -1) throw new Error(&#x27;시트에 &quot;&#x27; + header + &#x27;&quot; 칸이 없습니다.&#x27;);
+  const column = all.values.map(function (r) {
+    const id = String(r[idCol]);
+    return [Object.prototype.hasOwnProperty.call(map, id) ? toCell_(map[id]) : toCell_(r[col] instanceof Date ? r[col].toISOString() : r[col])];
+  });
+  if (column.length) sh.getRange(2, col + 1, column.length, 1).setValues(column);
+}
+
+/** 편집기에서 한 번 실행해 보는 점검용: 폴더 시트·칸이 준비되는지 확인 */
+function folderCheck() {
+  const apps = listApps_();
+  const folders = listFolders_();
+  console.log(&#x27;앱 &#x27; + apps.length + &#x27;개, 폴더 &#x27; + folders.length + &#x27;개, folderId 칸 &#x27; + (apps.length &amp;&amp; &#x27;folderId&#x27; in apps[0] ? &#x27;있음&#x27; : &#x27;확인 필요&#x27;));
+}
+</textarea></body></html>
