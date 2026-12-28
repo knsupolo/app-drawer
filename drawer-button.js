@@ -1,5 +1,5 @@
 /* =====================================================================
- * 앱서랍 빠른 메뉴 버튼 (drawer-button.js) v2.0
+ * 앱서랍 빠른 메뉴 버튼 (drawer-button.js) v2.1 (확대 막기 zoom-guard.js 같이 붙임)
  * ---------------------------------------------------------------------
  * 쓰는 법: 각 앱 index.html 의 </body> 바로 위에 아래 한 줄만 넣는다.
  *   <script src="https://knsupolo.github.io/app-drawer/drawer-button.js" defer></script>
@@ -20,6 +20,7 @@
  *
  * 앱이 따로 알려 줄 수 있는 것 (모두 선택):
  *   window.appDrawerShouldConfirm = () => true/false   → true 면 나가기 전 확인
+ *   window.appDrawerBeforeLeave = () => Promise        → (v2.1) 메뉴로 나가기 전에 기다릴 일(서버 저장 등), 최대 6초
  *   window.AppDrawerButton.hide() / .show()            → 잠깐 숨기기
  *   window.AppDrawerButton.busy(true/false)            → 맨 위 파란 줄 직접 켜고 끄기
  *   <script ... data-skip-param="view">  → 주소에 ?view= 가 있으면 버튼을 안 띄움(방문객 화면)
@@ -35,6 +36,15 @@
 
   // 이미 붙어 있으면(스크립트가 두 번 들어간 경우) 또 만들지 않음
   if (window.AppDrawerButton) return;
+
+  // v2.1 (2026-12-29): 확대 막기(zoom-guard.js)를 모든 앱에 같이 붙임. 이미 있으면 건너뜀.
+  try {
+    if (!window.__zoomGuard && !document.querySelector('script[src*="zoom-guard.js"]')) {
+      var zg = document.createElement('script');
+      zg.src = 'https://knsupolo.github.io/app-drawer/zoom-guard.js?v=1.0';
+      (document.head || document.documentElement).appendChild(zg);
+    }
+  } catch (e) { /* 못 붙여도 버튼은 계속 */ }
 
   /* ---------- 0. 기본 설정 ---------- */
   var ORIGIN = 'https://knsupolo.github.io';
@@ -316,6 +326,21 @@
       var t = e.target.closest ? e.target.closest('.adb-it') : null;
       if (!t) return;
       if (!okToLeave()) { e.preventDefault(); return; }
+      // v2.1: 앱이 '나가기 전에 서버에 저장'을 알려 주면(window.appDrawerBeforeLeave) 저장을 끝내고(최대 6초) 이동
+      var go = null;
+      if (t.hasAttribute('data-adb-reload')) go = function () { location.reload(); };
+      else if (t.href) { var href = t.href; go = function () { try { window.top.location.href = href; } catch (err) { location.href = href; } }; }
+      if (typeof window.appDrawerBeforeLeave === 'function' && go) {
+        e.preventDefault();
+        if (!t.hasAttribute('data-adb-reload')) rememberHere();
+        forcedBusy = true; refreshBar();
+        t.style.opacity = '.6';
+        var lab = t.lastChild; if (lab && lab.nodeType === 3) lab.nodeValue = ' \uc800\uc7a5\ud558\ub294 \uc911\u2026';
+        var done = false, finish = function () { if (done) return; done = true; go(); };
+        try { Promise.resolve(window.appDrawerBeforeLeave()).then(finish, finish); } catch (err) { finish(); }
+        setTimeout(finish, 6000);
+        return;
+      }
       if (t.hasAttribute('data-adb-reload')) {
         closeMenu(); forcedBusy = true; refreshBar();
         location.reload();

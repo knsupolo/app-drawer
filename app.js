@@ -4,6 +4,8 @@
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
  * v1.3(2026-12-29): 폴더·즐겨찾기를 아이폰처럼 아이콘+이름만, 폴더 오른쪽 위 별로 즐겨찾기, 상하 여백 줄임.
+ * v1.4(2026-12-29): 빠르게 열기(기억해 둔 목록으로 먼저 그리고 뒤에서 새로 받기), 꾹 누르기 메뉴(앱 정보·설정·홈 화면 고정 / 폴더 이름 바꾸기),
+ *                   '즐겨찾기' 이름을 '홈 화면 고정'으로.
  * v1.2(2026-12-28): 폴더. 새 폴더를 만들고 앱을 끌어다 넣기 / 꾹 눌러 '폴더로 옮기기'. 폴더는 시트에 저장(서버 Folders.gs).
  * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
  * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
@@ -134,7 +136,7 @@ async function withLoading(btn, task) {
 function handleError(err) {
   if (err && err.code === 'AUTH') {
     STATE.token = ''; STATE.apps = [];
-    removeSetting(CONFIG.TOKEN_KEY);
+    removeSetting(CONFIG.TOKEN_KEY); tabSession.del(); clearListCache();
     closeModal();
     renderLock('login');
     showToast(err.message, 'error');
@@ -243,6 +245,37 @@ function demoApi(action, token, payload) {
   }
 }
 
+/** ===== 빠르게 열기 (v1.4): 마지막으로 받은 앱·폴더 목록을 이 기기에 적어 둠 =====
+ * - 다음에 열 때 서버(구글)를 기다리지 않고 바로 그리고, 뒤에서 새 목록을 받아 조용히 바꿈.
+ * - 입장권 원문 대신 짧은 지문만 같이 적고, 입장권이 바뀌거나(로그아웃·잠금) 지우면 버림.
+ * - '이 기기 기억'을 켰으면 기기에(localStorage), 아니면 이 탭에만(sessionStorage).
+ */
+const LIST_CACHE = 'appdrawer_list_v1';
+function tokenMark(t) { let h = 2166136261; const x = String(t || ''); for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function cacheStore() { return getSetting(CONFIG.TOKEN_KEY) ? localStorage : sessionStorage; }
+function readListCache() {
+  if (!STATE.token) return null;
+  try {
+    const raw = localStorage.getItem(LIST_CACHE) || sessionStorage.getItem(LIST_CACHE);
+    const c = raw && JSON.parse(raw);
+    if (!c || c.m !== tokenMark(STATE.token) || !Array.isArray(c.apps)) return null;
+    return c;
+  } catch (e) { return null; }
+}
+let cacheTimer = 0;
+function writeListCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    if (!STATE.token || CONFIG.DEMO) return;
+    try {
+      const txt = JSON.stringify({ m: tokenMark(STATE.token), at: Date.now(), apps: STATE.apps, folders: STATE.folders, foldersOk: STATE.foldersOk });
+      localStorage.removeItem(LIST_CACHE); sessionStorage.removeItem(LIST_CACHE);
+      cacheStore().setItem(LIST_CACHE, txt);
+    } catch (e) { /* 저장 공간이 꽉 차도 계속 */ }
+  }, 150);
+}
+function clearListCache() { try { localStorage.removeItem(LIST_CACHE); sessionStorage.removeItem(LIST_CACHE); } catch (e) { /* 무시 */ } }
+
 /** ===== API: 모든 서버 요청은 이 함수 하나로만 ===== */
 async function api(action, payload = {}) {
   const token = STATE.token;
@@ -294,6 +327,7 @@ async function loadApps() {
     STATE.folders = []; STATE.foldersOk = false;
   }
   STATE.loadedAt = Date.now();
+  writeListCache();
 }
 
 /** ===== RENDER: 화면 그리기 ===== */
@@ -382,7 +416,7 @@ function menuHtml(app) {
 }
 
 function cardHtml(app) {
-  return `<article class="card"${STATE.foldersOk ? ` data-drag-app="${escapeHtml(app.id)}"` : ''}>
+  return `<article class="card" data-press-app="${escapeHtml(app.id)}"${STATE.foldersOk ? ` data-drag-app="${escapeHtml(app.id)}"` : ''}>
     ${openLink(app, 'card-link', '')}
     ${iconTile(app)}
     <div class="card-body">
@@ -392,7 +426,7 @@ function cardHtml(app) {
     </div>
     <div class="card-actions">
       <button class="icon-btn ${app.favorite ? 'star-on' : ''}" type="button" data-action="fav" data-id="${escapeHtml(app.id)}"
-        aria-label="${app.favorite ? '즐겨찾기 해제' : '즐겨찾기'}" aria-pressed="${app.favorite ? 'true' : 'false'}"><i data-lucide="star"></i></button>
+        aria-label="${app.favorite ? '홈 화면 고정 풀기' : '홈 화면 고정'}" aria-pressed="${app.favorite ? 'true' : 'false'}"><i data-lucide="star"></i></button>
       <button class="icon-btn" type="button" data-action="menu" data-id="${escapeHtml(app.id)}" aria-label="더 보기" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button>
     </div>
     ${menuHtml(app)}
@@ -401,7 +435,7 @@ function cardHtml(app) {
 
 // 즐겨찾기 앱: 아이폰 홈 화면처럼 아이콘 + 이름만 (점검 필요한 앱은 아이콘에 작은 점)
 function favHtml(app) {
-  return `<article class="tile fav">
+  return `<article class="tile fav" data-press-app="${escapeHtml(app.id)}">
     ${openLink(app, 'card-link', '')}
     <div class="tile-icon-wrap">${iconTile(app, 'tile-icon')}
       ${needsCheck(app) ? `<span class="tile-dot ${securityClass(app.securityStatus)}" title="${escapeHtml(app.securityStatus)}" aria-label="${escapeHtml(app.securityStatus)}"></span>` : ''}</div>
@@ -498,7 +532,7 @@ function renderHome() {
     const favFolders = STATE.foldersOk ? sortedFolders().filter(f => f.favorite) : [];
     const recent = active.filter(a => a.lastOpenedAt).sort((a, b) => Date.parse(b.lastOpenedAt) - Date.parse(a.lastOpenedAt)).slice(0, CONFIG.RECENT_COUNT);
     if (favs.length || favFolders.length) {
-      html += `<section class="flex flex-col gap-3"><h2 class="sec-title">즐겨찾기</h2>
+      html += `<section class="flex flex-col gap-3"><h2 class="sec-title">홈 화면 고정</h2>
         <div class="tile-grid" data-grid="fav">${favFolders.map(f => folderTileHtml(f, null, true)).join('')}${favs.map(favHtml).join('')}</div></section>`;
     }
     if (recent.length) {
@@ -517,6 +551,7 @@ function renderHome() {
   $('homeSections').innerHTML = html;
   showView('home');
   refreshIcons();
+  writeListCache();
 }
 
 /** ===== 창(모달) ===== */
@@ -634,6 +669,23 @@ async function boot() {
 }
 
 async function bootInner() {
+  // v1.4: 입장권이 있으면 '비밀번호 있나요?' 질문(authStatus)을 건너뛰고,
+  //       적어 둔 목록이 있으면 바로 서랍을 그린 뒤 뒤에서 새 목록을 받음 (서버 왕복 2번 → 0번 기다림)
+  if (STATE.token && !CONFIG.DEMO) {
+    const c = readListCache();
+    if (c) {
+      STATE.apps = c.apps; STATE.folders = c.folders || []; STATE.foldersOk = c.foldersOk !== false;
+      renderHome();
+      loadApps().then(() => { if (!$('modalRoot').innerHTML && !DRAG.s && !STATE.openMenuId) renderHome(); })
+        .catch(e => { if (e.code === 'AUTH') handleError(e); /* 인터넷이 잠깐 안 되면 적어 둔 목록 그대로 */ });
+      return;
+    }
+    try { await loadApps(); return renderHome(); }
+    catch (e) {
+      if (e.code !== 'AUTH') return renderLock('error', e.message);
+      removeSetting(CONFIG.TOKEN_KEY); tabSession.del(); clearListCache(); STATE.token = '';
+    }
+  }
   try {
     const status = await api('authStatus');
     if (!status.hasPassword) return renderLock('setup');
@@ -819,14 +871,17 @@ document.addEventListener('click', e => {
     case 'menu': STATE.openMenuId = STATE.openMenuId === id ? '' : id; renderHome(); break;
     case 'edit': STATE.openMenuId = ''; renderHome(); openEditor(id); break;
     case 'repo': { const a = STATE.apps.find(x => x.id === id); const u = a && safeUrl(a.repoUrl); STATE.openMenuId = ''; renderHome(); if (u) window.open(u, '_blank', 'noopener'); break; }
-    case 'fav': { const a = STATE.apps.find(x => x.id === id); if (a) quickUpdate(id, 'favorite', !a.favorite, 'setFavorite'); break; }
+    case 'fav': { const a = STATE.apps.find(x => x.id === id); if (a) quickUpdate(id, 'favorite', !a.favorite, 'setFavorite', a.favorite ? '홈 화면 고정을 풀었어요.' : '📌 홈 화면에 고정했어요.'); break; }
+    case 'pm-fav': { const a = STATE.apps.find(x => x.id === id); closeModal(); if (a) quickUpdate(id, 'favorite', !a.favorite, 'setFavorite', a.favorite ? '홈 화면 고정을 풀었어요.' : '📌 ' + a.name + ' 앱을 홈 화면에 고정했어요.'); break; }
+    case 'pm-edit': closeModal(); openEditor(id); break;
+    case 'pm-archive': closeModal(); quickUpdate(id, 'archived', true, 'setArchived', '보관함으로 옮겼어요. 보관함에서 되살릴 수 있어요.'); break;
     case 'archive': quickUpdate(id, 'archived', true, 'setArchived', '보관함으로 옮겼어요. 보관함에서 되살릴 수 있어요.'); break;
     case 'restore': quickUpdate(id, 'archived', false, 'setArchived', '되살렸어요.'); openArchive(); break;
     case 'toggle-tags': STATE.tagsOpen = !STATE.tagsOpen; renderHome(); break;
     case 'issues': STATE.onlyIssues = !STATE.onlyIssues; renderHome(); break;
     case 'clear': STATE.query = ''; STATE.category = '전체'; STATE.sub = ''; STATE.tag = ''; STATE.onlyIssues = false; $('searchInput').value = ''; renderHome(); break;
     case 'bad-url': showToast('이 앱의 주소가 올바르지 않아요. 수정에서 주소를 확인해 주세요.', 'error'); break;
-    case 'forget': removeSetting(CONFIG.TOKEN_KEY); closeModal(); showToast('이 기기에서 기억을 지웠어요. 다음부터는 비밀번호를 입력합니다.'); break;
+    case 'forget': removeSetting(CONFIG.TOKEN_KEY); clearListCache(); writeListCache(); closeModal(); showToast('이 기기에서 기억을 지웠어요. 다음부터는 비밀번호를 입력합니다.'); break;
   }
 });
 
@@ -847,7 +902,7 @@ $('btnSettings').addEventListener('click', openSettings);
 $('btnLock').addEventListener('click', () => {
   if (STATE.token) api('logout').catch(() => {}); // 서버에서도 이 입장권을 지움 (실패해도 화면은 잠금)
   STATE.token = ''; STATE.apps = []; closeModal();
-  removeSetting(CONFIG.TOKEN_KEY);
+  removeSetting(CONFIG.TOKEN_KEY); tabSession.del(); clearListCache();
   renderLock('login');
 });
 
@@ -941,11 +996,11 @@ function folderTileHtml(folder, shownApps, inFav) {
     : `<div class="tile-icon folder-icon empty" aria-hidden="true">📁</div>`;
   const n = shownApps ? shownApps.length : inside.length;
   const fav = !!folder.favorite;
-  return `<article class="tile ftile"${inFav ? '' : ` data-drag-folder="${escapeHtml(folder.id)}"`} data-drop-folder="${escapeHtml(folder.id)}">
+  return `<article class="tile ftile" data-press-folder="${escapeHtml(folder.id)}"${inFav ? '' : ` data-drag-folder="${escapeHtml(folder.id)}"`} data-drop-folder="${escapeHtml(folder.id)}">
     <button class="card-link" type="button" data-action="open-folder" data-id="${escapeHtml(folder.id)}" aria-label="${escapeHtml(folder.name)} 폴더 열기, 앱 ${n}개"></button>
     <div class="tile-icon-wrap">${icon}
       <button class="tile-star ${fav ? 'on' : ''}" type="button" data-action="folder-fav" data-id="${escapeHtml(folder.id)}"
-        aria-pressed="${fav}" aria-label="${escapeHtml(folder.name)} 폴더 ${fav ? '즐겨찾기 해제' : '즐겨찾기'}">${fav ? '★' : '☆'}</button></div>
+        aria-pressed="${fav}" aria-label="${escapeHtml(folder.name)} 폴더 ${fav ? '홈 화면 고정 풀기' : '홈 화면 고정'}">${fav ? '★' : '☆'}</button></div>
     <div class="tile-name">${escapeHtml(folder.name)}</div>
   </article>`;
 }
@@ -995,7 +1050,7 @@ function openFolder(id, keepScroll) {
 }
 
 function folderRowHtml(app) {
-  return `<div class="frow" data-drag-app="${escapeHtml(app.id)}">
+  return `<div class="frow" data-press-app="${escapeHtml(app.id)}" data-drag-app="${escapeHtml(app.id)}">
     ${openLink(app, 'card-link', '')}
     ${iconTile(app)}
     <div class="card-body"><div class="card-name">${escapeHtml(app.name)}</div>
@@ -1143,9 +1198,10 @@ async function handlePickForm(e) {
 const DRAG = { s: null, suppressUntil: 0, lastTouch: 0 };
 
 function dragSourceOf(target) {
-  if (!STATE.foldersOk || !target || !target.closest) return null;
-  if (target.closest('.card-actions, .tile-star, .menu, input, textarea')) return null;
-  const el = target.closest('[data-drag-app], [data-drag-folder]');
+  if (!target || !target.closest) return null;
+  if (target.closest('.card-actions, .tile-star, .menu, input, textarea, .pm-sheet')) return null;
+  // v1.4: 끌기 칸(data-drag-*)뿐 아니라 꾹 누르기 메뉴만 있는 칸(data-press-*: 홈 화면 고정 타일)도
+  const el = target.closest('[data-drag-app], [data-drag-folder], [data-press-app], [data-press-folder]');
   if (!el || el.closest('.drag-ghost')) return null;
   return el;
 }
@@ -1154,8 +1210,9 @@ function newDrag(el, x, y, touch) {
   const inSheet = !!el.closest('.sheet');
   return {
     el, touch, x0: x, y0: y, x, y, armed: !touch, active: false, timer: 0,
-    kind: el.dataset.dragApp ? 'app' : 'folder',
-    id: el.dataset.dragApp || el.dataset.dragFolder,
+    kind: (el.dataset.dragApp || el.dataset.pressApp) ? 'app' : 'folder',
+    id: el.dataset.dragApp || el.dataset.dragFolder || el.dataset.pressApp || el.dataset.pressFolder,
+    pressOnly: !(STATE.foldersOk && (el.dataset.dragApp || el.dataset.dragFolder)),   // 꾹 누르기 메뉴만, 끌기는 안 됨
     ctx: inSheet ? 'folder' : 'main',
     scroller: inSheet ? el.closest('.sheet') : null,
     ghost: null, bar: null, target: null, place: '', raf: 0,
@@ -1288,8 +1345,58 @@ function doDrop(s, target, place, side) {
 
 // 꾹 눌렀다 그냥 뗐을 때(또는 오른쪽 클릭): 메뉴 창
 function pressMenu(s) {
-  if (s.kind === 'app') openMoveSheet(s.id);
-  else openFolder(s.id);
+  openPressMenu(s.kind, s.id);
+}
+
+/** ===== 꾹 누르기 메뉴 (v1.4, 2026-12-29 운용샘 요청) =====
+ * 앱: 정보(분류·단계·잠금·태그·만든 도구·마지막으로 연 날·주소) + 열기 / 홈 화면 고정 / 설정 바꾸기 / 폴더로 옮기기 / 코드 보기 / 보관함으로
+ * 폴더: 열기 / 이름 바꾸기 / 홈 화면 고정 / 앱 넣기 / 폴더 지우기
+ * (꾹 누른 채 끌면 지금처럼 순서 바꾸기·폴더에 넣기. 그냥 떼면 이 메뉴. PC는 오른쪽 클릭)
+ */
+function pmBtn(action, id, icon, label, cls) {
+  return `<button class="pm-it ${cls || ''}" type="button" data-action="${action}" data-id="${escapeHtml(id)}"><span class="pm-ico" aria-hidden="true">${icon}</span>${label}</button>`;
+}
+function openPressMenu(kind, id) {
+  try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) { /* 진동 없는 기기 */ }
+  STATE.openMenuId = '';
+  if (kind === 'folder') {
+    const f = folderById(id);
+    if (!f) return;
+    const n = appsInFolder(id).length;
+    openModal(`<div class="pm-sheet">${sheetHead('📁 ' + escapeHtml(f.name))}
+      <p class="muted" style="margin:-.3rem 0 .8rem">앱 ${n}개${f.favorite ? ' · 홈 화면에 고정됨' : ''}</p>
+      <div class="pm-list">
+        ${pmBtn('open-folder', id, '📂', '폴더 열기', 'pm-main')}
+        ${pmBtn('folder-rename', id, '✏️', '이름 바꾸기')}
+        ${pmBtn('folder-fav', id, '📌', f.favorite ? '홈 화면 고정 풀기' : '홈 화면 고정')}
+        ${pmBtn('folder-pick', id, '➕', '앱 넣기')}
+        ${pmBtn('folder-delete', id, '🗑️', '폴더 지우기', 'pm-danger')}
+      </div></div>`);
+    return;
+  }
+  const a = STATE.apps.find(x => x.id === id);
+  if (!a) return;
+  const href = safeUrl(a.url);
+  let host = '';
+  try { host = href ? new URL(href).host + new URL(href).pathname.replace(/\/$/, '') : ''; } catch (e) { host = ''; }
+  const f = folderOf(a);
+  const row = (k, v) => v ? `<div class="pm-row"><span>${k}</span><b>${escapeHtml(v)}</b></div>` : '';
+  const info = row('분류', categoryLabel(a)) + row('단계', a.stage) + row('잠금', a.securityStatus) + row('폴더', f ? f.name : '')
+    + row('태그', splitTags(a.tags).join(', ')) + row('만든 도구', a.madeWith)
+    + row('마지막으로 연 때', a.lastOpenedAt ? timeAgo(a.lastOpenedAt) : '') + row('주소', host);
+  const repo = safeUrl(a.repoUrl);
+  openModal(`<div class="pm-sheet">${sheetHead(escapeHtml(a.name))}
+    <div class="pm-head">${iconTile(a)}<div>${a.description ? `<p style="margin:0">${escapeHtml(a.description)}</p>` : '<p class="muted" style="margin:0">설명이 없어요.</p>'}
+      ${a.note ? `<p class="muted" style="margin:.3rem 0 0;font-size:.85rem">${escapeHtml(a.note)}</p>` : ''}</div></div>
+    <div class="pm-info">${info}</div>
+    <div class="pm-list">
+      ${href ? `<a class="pm-it pm-main" href="${escapeHtml(href)}" data-open="${escapeHtml(a.id)}"><span class="pm-ico" aria-hidden="true">🚀</span>열기</a>` : ''}
+      ${pmBtn('pm-fav', id, '📌', a.favorite ? '홈 화면 고정 풀기' : '홈 화면 고정')}
+      ${pmBtn('pm-edit', id, '⚙️', '설정 바꾸기 (이름·아이콘·주소·분류)')}
+      ${STATE.foldersOk ? pmBtn('move-app', id, '📁', f ? '다른 폴더로 옮기기·빼기' : '폴더로 옮기기') : ''}
+      ${repo ? pmBtn('repo', id, '💻', '코드 보기') : ''}
+      ${pmBtn('pm-archive', id, '🗄️', '보관함으로', 'pm-danger')}
+    </div></div>`);
 }
 
 // --- 마우스 ---
@@ -1303,6 +1410,7 @@ document.addEventListener('mousemove', e => {
   if (!s || s.touch) return;
   if (!s.active) {
     if (Math.hypot(e.clientX - s.x0, e.clientY - s.y0) < MOVE_TOL_MOUSE) return;
+    if (s.pressOnly) { DRAG.s = null; return; }
     s.x = e.clientX; s.y = e.clientY;
     startDrag(s);
   }
@@ -1350,6 +1458,11 @@ document.addEventListener('touchmove', e => {
     if (Math.hypot(t.clientX - s.x0, t.clientY - s.y0) > MOVE_TOL_TOUCH) { clearTimeout(s.timer); DRAG.s = null; } // 스크롤
     return;
   }
+  if (s.pressOnly) {   // 끌 수 없는 칸: 꾹 누른 뒤 손가락을 움직이면 메뉴를 취소
+    if (Math.hypot(t.clientX - s.x0, t.clientY - s.y0) > MOVE_TOL_TOUCH * 2) { s.el.classList.remove('press-armed'); DRAG.s = null; }
+    else if (e.cancelable) e.preventDefault();
+    return;
+  }
   if (e.cancelable) e.preventDefault(); // 잡힌 뒤에는 화면이 밀리지 않게
   if (!s.active) { s.x = t.clientX; s.y = t.clientY; startDrag(s); }
   moveDrag(s, t.clientX, t.clientY);
@@ -1387,9 +1500,10 @@ document.addEventListener('click', e => {
     case 'folder-fav': {
       const f = folderById(id);
       if (!f) break;
+      if (el.closest('.pm-sheet')) closeModal();
       const val = !f.favorite;
       folderSync(() => { f.favorite = val; }, () => api('setFolderFavorite', { id, favorite: val }),
-        val ? '📁 ' + f.name + ' 폴더를 즐겨찾기에 넣었어요.' : '즐겨찾기에서 뺐어요.');
+        val ? '📌 ' + f.name + ' 폴더를 홈 화면에 고정했어요.' : '홈 화면 고정을 풀었어요.');
       break;
     }
     case 'open-folder': openFolder(id); break;

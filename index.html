@@ -2,7 +2,9 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style id="zg-inline">/* 확대 막기 (2026-12-29): 1배 고정·두 번 톡톡 확대 막기·가로 넘침 잘라 냄 */html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}body,a,button,input,select,textarea,label,summary,[role="button"]{touch-action:manipulation}@supports (overflow-x:clip){html,body{overflow-x:clip}}@supports not (overflow-x:clip){body{overflow-x:hidden}}</style>
+<script src="zoom-guard.js?v=1.0" async></script>
 <title>앱서랍</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="robots" content="noindex, nofollow">
@@ -16,9 +18,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Do+Hyeon&display=swap">
-<!-- Tailwind v4 브라우저 CDN(배치용 유틸리티), Lucide 아이콘 -->
-<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.4"></script>
-<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<!-- v1.4 빠르게 열기: Tailwind 브라우저 CDN(무거운 실시간 변환기)은 뺌 — 쓰는 배치 규칙은 아래 <style>에 이미 다 있음.
+     대신 Tailwind가 해 주던 기본 초기화(preflight)만 같은 우선순위(@layer base)로 직접 넣음.
+     Lucide 아이콘은 화면을 막지 않게 나중에(defer) 받고, 다 받으면 아이콘을 그림. -->
+<style id="base-reset">@layer base{*,::after,::before,::backdrop,::file-selector-button{box-sizing:border-box;margin:0;padding:0;border:0 solid}
+html{line-height:1.5;-webkit-text-size-adjust:100%;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+hr{height:0;color:inherit;border-top-width:1px}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}
+a{color:inherit;-webkit-text-decoration:inherit;text-decoration:inherit}b,strong{font-weight:bolder}small{font-size:80%}
+code,kbd,samp,pre{font-family:ui-monospace,monospace;font-size:1em}table{text-indent:0;border-color:inherit;border-collapse:collapse}
+ol,ul,menu{list-style:none}img,svg,video,canvas,audio,iframe,embed,object{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}
+button,input,select,optgroup,textarea,::file-selector-button{font:inherit;font-feature-settings:inherit;font-variation-settings:inherit;letter-spacing:inherit;color:inherit;border-radius:0;background-color:transparent;opacity:1}
+::placeholder{opacity:1}textarea{resize:vertical}button,input:where([type=button],[type=reset],[type=submit]),::file-selector-button{-webkit-appearance:button;appearance:button}
+[hidden]:where(:not([hidden=until-found])){display:none!important}}</style>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer onload="try{refreshIcons()}catch(e){}"></script>
 <style>
   /* 레이아웃 개념: 서랍장 — 위에 손잡이(검색·분류), 칸마다 앱 카드가 가지런히 꽂혀 있음 */
   :root {
@@ -264,6 +276,22 @@
   .spinner { width: 40px; height: 40px; border-radius: 999px; border: 4px solid var(--surface-2); border-top-color: var(--accent); animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+  /* v1.4: 꾹 누르기 메뉴 (앱 정보·설정·홈 화면 고정 / 폴더 이름 바꾸기) */
+  .pm-head { display: flex; gap: .8rem; align-items: flex-start; margin-bottom: .8rem; }
+  .pm-info { display: grid; gap: .15rem; background: var(--surface-2); border-radius: 12px; padding: .55rem .8rem; margin-bottom: .9rem; font-size: .88rem; }
+  .pm-row { display: flex; gap: .6rem; justify-content: space-between; min-width: 0; }
+  .pm-row span { color: var(--muted); flex: none; }
+  .pm-row b { font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+  .pm-list { display: flex; flex-direction: column; gap: .35rem; }
+  .pm-it { display: flex; align-items: center; gap: .7rem; min-height: 48px; padding: 0 .9rem; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
+  .pm-it:hover { background: var(--surface-2); }
+  .pm-it.pm-main { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .pm-it.pm-danger { color: var(--danger); }
+  .pm-ico { width: 1.4rem; text-align: center; font-size: 1.1rem; }
+  .tile.fav.press-armed, .ftile.press-armed { transform: scale(.94); transition: transform .12s ease; }
+  body:has(#modalRoot .overlay) #adb-pill { display: none; }   /* 창이 열리면 '돌아가기' 알약 숨김 */
+
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -319,7 +347,7 @@
   <!-- 창(모달)이 들어갈 자리 -->
   <div id="modalRoot"></div>
 
-  <script src="app.js?v=1.3"></script>
+  <script src="app.js?v=1.4"></script>
   <!-- 빠른 메뉴 공용 파일: 앱서랍에서는 '방금 쓰던 앱으로 돌아가기' 알약 + 카드 '여는 중…' 표시 -->
   <script src="drawer-button.js" defer></script>
 </body>
