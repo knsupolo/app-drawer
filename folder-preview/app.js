@@ -1411,4 +1411,6 @@ document.addEventListener('submit', e => {
   else if (e.target.id === 'pickForm') handlePickForm(e);
 });
 
+// 미리보기 전용: 비밀번호 없이 바로 체험 화면으로
+if (CONFIG.DEMO) { DEMO_DB.passwordSet = true; DEMO_DB.session = 'demo-preview-session'; tabSession.set('demo-preview-session'); }
 boot();
