@@ -1,12 +1,13 @@
 /**
- * 앱서랍 — 폴더 기능 (Folders.gs)  v1.2 (2026-12-28)
+ * 앱서랍 — 폴더 기능 (Folders.gs)  v1.3 (2026-12-29)
+ * v1.3: 폴더 즐겨찾기(Folders 시트 favorite 칸, 없으면 자동으로 만듦)
  *
  * Code.gs는 그대로 두고 이 파일이 폴더 기능만 덧붙인다.
  * ▶ 되돌리기: 이 파일을 지우고 [배포 → 배포 관리]에서 이전 버전으로 되돌리면 원래대로.
  *
  * ▶ 저장 위치 (구글 시트 → 패드·폰·PC 어디서 열어도 같은 폴더)
  *   - Apps 시트 맨 오른쪽 'folderId' 칸 : 그 앱이 들어 있는 폴더 id (비어 있으면 폴더 밖)
- *   - Folders 시트 : 폴더 목록 (id, name, sortOrder, createdAt, updatedAt)
+ *   - Folders 시트 : 폴더 목록 (id, name, sortOrder, createdAt, updatedAt, favorite)
  *   둘 다 없으면 처음 읽을 때 자동으로 만든다. 기존 앱 데이터는 건드리지 않음.
  *
  * ▶ 새 요청
@@ -16,11 +17,12 @@
  *   moveApps       : 앱을 폴더에 넣기 / 폴더에서 빼기 (folderId = '' 이면 빼기)
  *   reorderApps    : 앱 순서 바꾸기 (보낸 앱들끼리만 자리를 바꿈)
  *   reorderFolders : 폴더 순서 바꾸기
+ *   setFolderFavorite : 폴더 즐겨찾기 켜기/끄기
  */
 
 /** ===== CONFIG ===== */
 const FOLDER_SHEET_NAME = 'Folders';
-const FOLDER_HEADERS = ['id', 'name', 'sortOrder', 'createdAt', 'updatedAt'];
+const FOLDER_HEADERS = ['id', 'name', 'sortOrder', 'createdAt', 'updatedAt', 'favorite'];
 const FOLDER_NAME_MAX = 20;
 const MAX_FOLDERS = 50;
 
@@ -35,6 +37,7 @@ ROUTES.deleteFolder = (p) => withLock_(() => deleteFolder_(p.id));
 ROUTES.moveApps = (p) => withLock_(() => moveApps_(p.ids, p.folderId));
 ROUTES.reorderApps = (p) => withLock_(() => reorderApps_(p.ids));
 ROUTES.reorderFolders = (p) => withLock_(() => reorderFolders_(p.ids));
+ROUTES.setFolderFavorite = (p) => withLock_(() => setFolderFavorite_(p.id, p.favorite));
 
 /** ===== 폴더 시트 읽기 ===== */
 function getFolderSheet_() {
@@ -47,6 +50,16 @@ function getFolderSheet_() {
     sh.getRange(1, 1, 1, FOLDER_HEADERS.length).setValues([FOLDER_HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
     sh.getRange(2, 1, sh.getMaxRows() - 1, FOLDER_HEADERS.length).setNumberFormat('@');
+  } else {
+    // 예전 Folders 시트에 없는 칸(favorite 등)은 맨 오른쪽에 제목만 추가 (기존 데이터 그대로)
+    const lastCol = Math.max(1, sh.getLastColumn());
+    const head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+    let col = head.length;
+    FOLDER_HEADERS.forEach(function (h) {
+      if (head.indexOf(h) !== -1) return;
+      col += 1;
+      sh.getRange(1, col).setValue(h).setFontWeight('bold');
+    });
   }
   return sh;
 }
@@ -59,6 +72,7 @@ function readFolders_(sh) {
       const o = { _row: i + 2 };
       headers.forEach(function (h, j) { o[h] = r[j] instanceof Date ? r[j].toISOString() : (r[j] == null ? '' : String(r[j])); });
       o.sortOrder = Number(o.sortOrder) || 0;
+      o.favorite = String(o.favorite || '').toUpperCase() === 'TRUE';
       return o;
     })
     .filter(function (o) { return o.id; });
@@ -68,7 +82,7 @@ function readFolders_(sh) {
 function listFolders_() {
   return readFolders_(getFolderSheet_()).rows
     .sort(function (a, b) { return a.sortOrder - b.sortOrder; })
-    .map(function (o) { return { id: o.id, name: o.name, sortOrder: o.sortOrder, createdAt: o.createdAt, updatedAt: o.updatedAt }; });
+    .map(function (o) { return { id: o.id, name: o.name, sortOrder: o.sortOrder, favorite: o.favorite, createdAt: o.createdAt, updatedAt: o.updatedAt }; });
 }
 
 function cleanFolderName_(name) {
@@ -96,7 +110,7 @@ function saveFolder_(input) {
   }
   if (all.rows.length >= MAX_FOLDERS) throw new Error('폴더는 ' + MAX_FOLDERS + '개까지 만들 수 있어요.');
   const maxOrder = all.rows.reduce(function (m, r) { return Math.max(m, r.sortOrder); }, 0);
-  const row = { id: Utilities.getUuid(), name: name, sortOrder: maxOrder + 1, createdAt: now, updatedAt: now };
+  const row = { id: Utilities.getUuid(), name: name, sortOrder: maxOrder + 1, createdAt: now, updatedAt: now, favorite: false };
   sh.appendRow(all.headers.map(function (h) { return toCell_(row[h]); }));
   if (Array.isArray(input.appIds) && input.appIds.length) moveApps_(input.appIds, row.id);
   return { id: row.id };
@@ -171,6 +185,19 @@ function reorderFolders_(ids) {
       const v = pos[r.id] || ++next;
       if (v !== r.sortOrder) sh.getRange(r._row, col).setValue(String(v));
     });
+  return { ok: true };
+}
+
+/** ===== 폴더 즐겨찾기 켜기/끄기 ===== */
+function setFolderFavorite_(id, favorite) {
+  id = String(id || '');
+  const sh = getFolderSheet_();
+  const all = readFolders_(sh);
+  const cur = all.rows.filter(function (r) { return r.id === id; })[0];
+  if (!cur) throw new Error('폴더를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+  const col = all.headers.indexOf('favorite') + 1;
+  if (!col) throw new Error('Folders 시트에 "favorite" 칸이 없습니다.');
+  sh.getRange(cur._row, col).setValue(favorite ? 'TRUE' : 'FALSE');
   return { ok: true };
 }
 

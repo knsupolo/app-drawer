@@ -3,6 +3,7 @@
  * 3단계: 구글 시트 연결. CONFIG.GAS_URL에 내 GAS 웹앱 주소를 넣으면 시트와 연결된다.
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
+ * v1.3(2026-12-29): 폴더·즐겨찾기를 아이폰처럼 아이콘+이름만, 폴더 오른쪽 위 별로 즐겨찾기, 상하 여백 줄임.
  * v1.2(2026-12-28): 폴더. 새 폴더를 만들고 앱을 끌어다 넣기 / 꾹 눌러 '폴더로 옮기기'. 폴더는 시트에 저장(서버 Folders.gs).
  * CONFIG.DEMO = true 로 바꾸면 서버 없이 예시 데이터로 체험할 수 있다.
  * 로그인 방식: 비밀번호를 서버에 보내 확인받으면 "입장권(세션 토큰)"을 받고, 이후 요청에는 입장권만 보낸다.
@@ -188,7 +189,7 @@ const DEMO_DB = {
     });
   }),
 };
-DEMO_DB.folders = [{ id: 'demo-photo', name: '사진', sortOrder: 1, createdAt: '', updatedAt: '' }];
+DEMO_DB.folders = [{ id: 'demo-photo', name: '사진', sortOrder: 1, favorite: false, createdAt: '', updatedAt: '' }];
 DEMO_DB.apps.filter(a => a.subCategory === '포토').forEach(a => { a.folderId = 'demo-photo'; });
 DEMO_DB.apps.push({ id: uuid(), folderId: '', name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
 
@@ -237,6 +238,7 @@ function demoApi(action, token, payload) {
     case 'moveApps': if (payload.folderId && !db.folders.some(x => x.id === payload.folderId)) throw new Error('폴더를 찾을 수 없습니다.'); opMove(db.apps, payload.ids, payload.folderId || ''); return { ok: true };
     case 'reorderApps': opReorder(db.apps, payload.ids); return { ok: true };
     case 'reorderFolders': opReorderFolders(db.folders, payload.ids); return { ok: true };
+    case 'setFolderFavorite': { const f = db.folders.find(x => x.id === payload.id); if (!f) throw new Error('폴더를 찾을 수 없습니다.'); f.favorite = !!payload.favorite; return { ok: true }; }
     default: throw new Error('알 수 없는 요청: ' + action);
   }
 }
@@ -397,12 +399,13 @@ function cardHtml(app) {
   </article>`;
 }
 
+// 즐겨찾기 앱: 아이폰 홈 화면처럼 아이콘 + 이름만 (점검 필요한 앱은 아이콘에 작은 점)
 function favHtml(app) {
-  return `<article class="fav">
+  return `<article class="tile fav">
     ${openLink(app, 'card-link', '')}
-    ${iconTile(app)}
-    <div class="fav-name">${escapeHtml(app.name)}</div>
-    ${needsCheck(app) ? `<span class="badge ${securityClass(app.securityStatus)}">${escapeHtml(app.securityStatus)}</span>` : ''}
+    <div class="tile-icon-wrap">${iconTile(app, 'tile-icon')}
+      ${needsCheck(app) ? `<span class="tile-dot ${securityClass(app.securityStatus)}" title="${escapeHtml(app.securityStatus)}" aria-label="${escapeHtml(app.securityStatus)}"></span>` : ''}</div>
+    <div class="tile-name">${escapeHtml(app.name)}</div>
   </article>`;
 }
 
@@ -492,10 +495,11 @@ function renderHome() {
     </section>`;
   } else {
     const favs = list.filter(a => a.favorite);
+    const favFolders = STATE.foldersOk ? sortedFolders().filter(f => f.favorite) : [];
     const recent = active.filter(a => a.lastOpenedAt).sort((a, b) => Date.parse(b.lastOpenedAt) - Date.parse(a.lastOpenedAt)).slice(0, CONFIG.RECENT_COUNT);
-    if (favs.length) {
+    if (favs.length || favFolders.length) {
       html += `<section class="flex flex-col gap-3"><h2 class="sec-title">즐겨찾기</h2>
-        <div class="fav-grid">${favs.map(favHtml).join('')}</div></section>`;
+        <div class="tile-grid" data-grid="fav">${favFolders.map(f => folderTileHtml(f, null, true)).join('')}${favs.map(favHtml).join('')}</div></section>`;
     }
     if (recent.length) {
       html += `<section class="flex flex-col gap-3"><h2 class="sec-title">최근에 연 앱</h2>
@@ -924,26 +928,25 @@ function mergeOrder(fullIds, newSubset) {
   return fullIds.map(id => (set.has(id) ? newSubset[k++] : id));
 }
 
-/** 폴더 카드 (앱 카드와 같은 칸에 놓임) */
-function folderTileHtml(folder, shownApps) {
+/** 폴더: 아이폰 폴더처럼 작은 아이콘(안의 앱 4개 미리보기) + 이름, 오른쪽 위 별 = 즐겨찾기 켜기/끄기
+ *  inFav = 즐겨찾기 칸에 나온 것(거기서는 끌어서 순서 바꾸기 대신 열기·별·놓기만) */
+function folderTileHtml(folder, shownApps, inFav) {
   const inside = appsInFolder(folder.id);
   const peek = inside.slice(0, 4);
   const icon = peek.length
-    ? `<div class="folder-icon" aria-hidden="true">${peek.map(a => {
+    ? `<div class="tile-icon folder-icon" aria-hidden="true">${peek.map(a => {
         const c = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : CONFIG.COLORS[0];
         return `<span style="background:${c}">${escapeHtml(a.icon || '📦')}</span>`;
       }).join('')}</div>`
-    : `<div class="folder-icon empty" aria-hidden="true">📁</div>`;
+    : `<div class="tile-icon folder-icon empty" aria-hidden="true">📁</div>`;
   const n = shownApps ? shownApps.length : inside.length;
-  const names = (shownApps || inside).slice(0, 3).map(a => a.name).join(', ');
-  return `<article class="card folder-card" data-drag-folder="${escapeHtml(folder.id)}" data-drop-folder="${escapeHtml(folder.id)}">
-    <button class="card-link" type="button" data-action="open-folder" data-id="${escapeHtml(folder.id)}" aria-label="${escapeHtml(folder.name)} 폴더 열기"></button>
-    ${icon}
-    <div class="card-body">
-      <div class="card-name">📁 ${escapeHtml(folder.name)}</div>
-      <div class="card-desc">${n ? '앱 ' + n + '개' : '비어 있음 · 앱을 끌어다 놓아 보세요'}</div>
-      ${names ? `<div class="folder-peek">${escapeHtml(names)}${(shownApps || inside).length > 3 ? ' …' : ''}</div>` : ''}
-    </div>
+  const fav = !!folder.favorite;
+  return `<article class="tile ftile"${inFav ? '' : ` data-drag-folder="${escapeHtml(folder.id)}"`} data-drop-folder="${escapeHtml(folder.id)}">
+    <button class="card-link" type="button" data-action="open-folder" data-id="${escapeHtml(folder.id)}" aria-label="${escapeHtml(folder.name)} 폴더 열기, 앱 ${n}개"></button>
+    <div class="tile-icon-wrap">${icon}
+      <button class="tile-star ${fav ? 'on' : ''}" type="button" data-action="folder-fav" data-id="${escapeHtml(folder.id)}"
+        aria-pressed="${fav}" aria-label="${escapeHtml(folder.name)} 폴더 ${fav ? '즐겨찾기 해제' : '즐겨찾기'}">${fav ? '★' : '☆'}</button></div>
+    <div class="tile-name">${escapeHtml(folder.name)}</div>
   </article>`;
 }
 
@@ -960,9 +963,10 @@ function appsSectionHtml(list, title, withClear) {
         ${withClear ? '<button class="chip" type="button" data-action="clear">조건 지우기</button>' : ''}
       </span></h2>`;
   const hint = !STATE.folders.length && list.length > 1
-    ? `<p class="hint" style="margin-top:-.4rem">새 폴더를 만든 뒤 앱을 끌어다 놓거나, 앱을 꾹 눌러(PC는 오른쪽 클릭) '폴더로 옮기기'를 골라 보세요.</p>` : '';
+    ? `<p class="hint" style="margin-top:-.2rem">새 폴더를 만든 뒤 앱을 끌어다 놓거나, 앱을 꾹 눌러(PC는 오른쪽 클릭) '폴더로 옮기기'를 골라 보세요.</p>` : '';
   const body = folders.length || loose.length
-    ? `<div class="app-grid" data-grid="main">${folders.map(x => folderTileHtml(x.f, showAllFolders ? null : x.shown)).join('')}${loose.map(cardHtml).join('')}</div>`
+    ? (folders.length ? `<div class="tile-grid" data-grid="folders">${folders.map(x => folderTileHtml(x.f, showAllFolders ? null : x.shown)).join('')}</div>` : '')
+      + (loose.length ? `<div class="app-grid" data-grid="main">${loose.map(cardHtml).join('')}</div>` : '')
     : `<div class="empty">조건에 맞는 앱이 없어요.</div>`;
   return `<section class="flex flex-col gap-3">${head}${hint}${body}</section>`;
 }
@@ -1140,7 +1144,7 @@ const DRAG = { s: null, suppressUntil: 0, lastTouch: 0 };
 
 function dragSourceOf(target) {
   if (!STATE.foldersOk || !target || !target.closest) return null;
-  if (target.closest('.card-actions, .menu, input, textarea')) return null;
+  if (target.closest('.card-actions, .tile-star, .menu, input, textarea')) return null;
   const el = target.closest('[data-drag-app], [data-drag-folder]');
   if (!el || el.closest('.drag-ghost')) return null;
   return el;
@@ -1380,6 +1384,14 @@ document.addEventListener('click', e => {
   const id = el.dataset.id;
   switch (el.dataset.action) {
     case 'new-folder': openFolderName({}); break;
+    case 'folder-fav': {
+      const f = folderById(id);
+      if (!f) break;
+      const val = !f.favorite;
+      folderSync(() => { f.favorite = val; }, () => api('setFolderFavorite', { id, favorite: val }),
+        val ? '📁 ' + f.name + ' 폴더를 즐겨찾기에 넣었어요.' : '즐겨찾기에서 뺐어요.');
+      break;
+    }
     case 'open-folder': openFolder(id); break;
     case 'folder-pick': openFolderPicker(id); break;
     case 'folder-rename': openFolderName({ id }); break;
