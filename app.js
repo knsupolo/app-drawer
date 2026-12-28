@@ -285,8 +285,9 @@ async function loadApps() {
     STATE.folders = res.folders || [];
     STATE.foldersOk = true;
   } catch (err) {
-    // 옛 서버(폴더 모름)면 앱 목록만 받고 폴더 기능은 숨김
-    if (err.code === 'AUTH' || !/알 수 없는 요청/.test(err.message || '')) throw err;
+    // 옛 서버(폴더 모름)이거나 폴더 읽기에 문제가 생기면: 앱 목록만 받고 폴더 기능은 숨김 (서랍은 늘 열리게)
+    if (err.code === 'AUTH') throw err;
+    if (!/알 수 없는 요청/.test(err.message || '')) console.warn('폴더 목록을 못 읽어 폴더 없이 엽니다:', err.message);
     STATE.apps = await api('listApps', { includeArchived: true });
     STATE.folders = []; STATE.foldersOk = false;
   }
