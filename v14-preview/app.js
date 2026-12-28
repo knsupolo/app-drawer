@@ -195,6 +195,10 @@ DEMO_DB.folders = [{ id: 'demo-photo', name: '사진', sortOrder: 1, favorite: f
 DEMO_DB.apps.filter(a => a.subCategory === '포토').forEach(a => { a.folderId = 'demo-photo'; });
 DEMO_DB.apps.push({ id: uuid(), folderId: '', name: '앱서랍', repoName: 'app-drawer', url: 'https://knsupolo.github.io/app-drawer', repoUrl: '', category: '개인', subCategory: '', description: '서랍 자신은 보관함에 둠', icon: '🗄️', color: '#475569', tags: '관리', stage: '운영 중', securityStatus: '잠금 적용', madeWith: 'Claude', note: '', favorite: false, sortOrder: 7, archived: true, lastOpenedAt: '', createdAt: '', updatedAt: '' });
 
+// 미리보기: 잠금 없이 바로 체험 (비밀번호 입력 없음)
+DEMO_DB.passwordSet = true; DEMO_DB.session = 'preview-session';
+try { sessionStorage.setItem(tabSession.KEY, 'preview-session'); } catch (e) { /* 무시 */ }
+
 function demoApi(action, token, payload) {
   const db = DEMO_DB;
   const needAuth = !['authStatus', 'setupPassword', 'login'].includes(action);
