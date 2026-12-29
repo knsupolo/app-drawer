@@ -352,7 +352,7 @@ function renderLock(mode, message) {
     body = `
       <form id="lockForm" class="flex flex-col gap-3" novalidate>
         <div class="field">
-          <label for="pw1">${isSetup ? '새 비밀번호' : '비밀번호'}</label>
+          <label for="pw1">${isSetup ? '새 비밀번호' : '앱 여는 비밀번호'}</label>
           <input id="pw1" class="input" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}" required>
           ${isSetup ? `<p class="hint">${CONFIG.MIN_PASSWORD}자 이상. 다른 곳에서 쓰지 않는 비밀번호로 정해 주세요.</p>` : ''}
         </div>
@@ -372,7 +372,7 @@ function renderLock(mode, message) {
       <h1 class="logo" style="font-size:2rem">앱서랍</h1>
       <p class="muted" style="margin:.4rem 0 1.25rem">${isSetup
         ? '처음 오셨네요. 앱서랍을 잠글 비밀번호를 직접 만들어 주세요.'
-        : '내가 만든 앱을 모아 둔 서랍입니다. 비밀번호를 입력해 주세요.'}</p>
+        : '내가 만든 앱을 모아 둔 서랍입니다. 앱 여는 비밀번호를 넣어 주세요. 논술홈런·별정원 공부방과 같은 비밀번호예요.'}</p>
       ${body}
       ${CONFIG.DEMO ? '<p class="demo-note" style="margin-top:1rem">체험 화면: 비밀번호는 이 화면에서만 쓰이고 저장되지 않습니다.</p>' : ''}
     </div>`;
@@ -636,14 +636,10 @@ function openArchive() {
 function openSettings() {
   const remembered = !!getSetting(CONFIG.TOKEN_KEY);
   openModal(`${sheetHead('설정')}
-    <form id="pwForm" class="flex flex-col gap-3" novalidate>
-      <h3 style="font-weight:700">비밀번호 바꾸기</h3>
-      <div class="field"><label for="newPw1">새 비밀번호</label><input id="newPw1" class="input" type="password" autocomplete="new-password">
-        <p class="hint">${CONFIG.MIN_PASSWORD}자 이상</p></div>
-      <div class="field"><label for="newPw2">새 비밀번호 한 번 더</label><input id="newPw2" class="input" type="password" autocomplete="new-password"></div>
-      <p id="pwErr" class="err" role="alert"></p>
-      <button id="btnChangePw" class="btn btn-primary" type="submit">비밀번호 바꾸기</button>
-    </form>
+    <div class="flex flex-col gap-2">
+      <h3 style="font-weight:700">앱 여는 비밀번호</h3>
+      <p class="muted">앱서랍은 논술홈런·별정원 공부방과 같은 앱 여는 비밀번호로 열려요. 바꿀 때는 논술홈런이나 별정원 공부방의 어른 메뉴에서 바꿔 주세요. <!-- 12-30 비밀번호 하나로 --></p>
+    </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:1.25rem 0">
     <div class="flex flex-col gap-2">
       <h3 style="font-weight:700">이 기기</h3>
