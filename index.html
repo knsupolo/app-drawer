@@ -17,7 +17,7 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Do+Hyeon&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Do+Hyeon&family=Jua&family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
 <!-- v1.4 빠르게 열기: Tailwind 브라우저 CDN(무거운 실시간 변환기)은 뺌 — 쓰는 배치 규칙은 아래 <style>에 이미 다 있음.
      대신 Tailwind가 해 주던 기본 초기화(preflight)만 같은 우선순위(@layer base)로 직접 넣음.
      Lucide 아이콘은 화면을 막지 않게 나중에(defer) 받고, 다 받으면 아이콘을 그림. -->
@@ -292,11 +292,70 @@ button,input,select,optgroup,textarea,::file-selector-button{font:inherit;font-f
   .tile.fav.press-armed, .ftile.press-armed { transform: scale(.94); transition: transform .12s ease; }
   body:has(#modalRoot .overlay) #adb-pill { display: none; }   /* 창이 열리면 '돌아가기' 알약 숨김 */
 
+  /* ===== v1.5 디자인 시안 D '파스텔 동글이' (2026-12-29 운용샘 선택) =====
+     되돌리기: 이 블록(여기부터 '시안 D 끝'까지)만 지우면 v1.4 모습으로 돌아감. 기능은 안 건드림. */
+  :root {
+    --bg: #fff8f1; --surface: #ffffff; --surface-2: #f8efe7; --line: #efe1d5;
+    --fg: #2b2440; --muted: #6b6280; --accent: #6a4bf0; --accent-fg: #ffffff; --accent-soft: #efe9ff;
+    --shadow: 0 1px 2px rgba(106,75,240,.06), 0 6px 18px rgba(106,75,240,.08);
+    --font-body: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    --font-display: "Jua", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+    --pd-0: #ffd9e4; --pd-1: #d9ecff; --pd-2: #d8f5e4; --pd-3: #fff0c7; --pd-4: #e6dcff; --pd-5: #ffe3d1; --pd-mini: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1a1626; --surface: #241f33; --surface-2: #2e2840; --line: #3a3350;
+      --fg: #f1ecfa; --muted: #b3a9c9; --accent: #a996ff; --accent-fg: #1a1030; --accent-soft: #2f2756;
+      --pd-0: #4a2a3a; --pd-1: #23384f; --pd-2: #234536; --pd-3: #4a3f1f; --pd-4: #342a5c; --pd-5: #4b3226; --pd-mini: #2e2840;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1a1626; --surface: #241f33; --surface-2: #2e2840; --line: #3a3350;
+    --fg: #f1ecfa; --muted: #b3a9c9; --accent: #a996ff; --accent-fg: #1a1030; --accent-soft: #2f2756;
+    --pd-0: #4a2a3a; --pd-1: #23384f; --pd-2: #234536; --pd-3: #4a3f1f; --pd-4: #342a5c; --pd-5: #4b3226; --pd-mini: #2e2840;
+  }
+  .logo { font-family: var(--font-display); font-weight: 400; font-size: 1.75rem; }
+  .btn, .seg button { border-radius: 999px; }
+  .input { border-radius: 14px; }
+  .search-wrap .input { border-radius: 999px; background: var(--surface); }
+  .tab[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .tab[aria-pressed="true"] .muted { color: inherit; opacity: .85; }
+  .card, .frow, .fav:not(.tile), .empty { border-radius: 22px; }
+  .card-link, .tile .card-link { border-radius: 22px; }
+  .sheet { border-radius: 30px 30px 0 0; }
+  @media (min-width: 640px) { .sheet { border-radius: 30px; } }
+  .menu, .lock, .pm-info { border-radius: 22px; }
+  .pm-it, .move-opt, .pick-row, .alert, .toast, .drop-bar, .drop-out { border-radius: 18px; }
+  .lock-mark { border-radius: 50%; }
+  /* 동그란 앱 아이콘: 앱 색을 연하게 + 같은 색 테두리 (color-mix가 안 되는 기기는 원래 진한 색) */
+  .card-icon, .tile-icon, .recent .mini, .frow .card-icon, .mini-icon, .card .card-icon { border-radius: 50% !important; }
+  .card-icon[style*="--c"], .tile-icon[style*="--c"] {
+    background: color-mix(in srgb, var(--c) 20%, var(--surface)) !important;
+    border: 2px solid color-mix(in srgb, var(--c) 40%, transparent); box-shadow: none; }
+  .tile-icon { width: 56px; height: 56px; }
+  /* 폴더: 폴더마다 다른 파스텔 동그라미 + 흰 동그라미 미리보기 4개 */
+  .tile-icon.folder-icon { border: 0; box-shadow: none; padding: 10px; gap: 3px; background: var(--pd-4); }
+  .tile-icon.folder-icon[data-tone="0"] { background: var(--pd-0); } .tile-icon.folder-icon[data-tone="1"] { background: var(--pd-1); }
+  .tile-icon.folder-icon[data-tone="2"] { background: var(--pd-2); } .tile-icon.folder-icon[data-tone="3"] { background: var(--pd-3); }
+  .tile-icon.folder-icon[data-tone="4"] { background: var(--pd-4); } .tile-icon.folder-icon[data-tone="5"] { background: var(--pd-5); }
+  .tile-icon.folder-icon span { background: var(--pd-mini) !important; border-radius: 50%; font-size: .66rem; }
+  .folder-icon:not(.tile-icon) { border-radius: 50%; }
+  /* 홈 화면 고정 별: 흰 동그라미, 켜지면 노란 동그라미 */
+  .tile-star { background: var(--surface); box-shadow: 0 1px 4px rgba(43,36,64,.18); color: var(--muted); width: 26px; height: 26px; top: -7px; right: -9px; font-size: .95rem; }
+  .tile-star.on { background: #ffe27a; color: #5c4400; }
+  .tile-star:hover { background: var(--surface-2); } .tile-star.on:hover { background: #ffd84d; }
+  /* 눌린 모양: 살짝 작아지며 보라 테두리 */
+  .tile.fav.press-armed .tile-icon, .ftile.press-armed .tile-icon, .tile:active .tile-icon { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .tile-name { font-weight: 600; }
+  .sec-title { font-family: var(--font-display); font-weight: 400; letter-spacing: .02em; }
+  .sec-title .count { font-family: var(--font-body); }
+  /* ===== 시안 D 끝 ===== */
+
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<meta name="theme-color" content="#7850dc">
+<meta name="theme-color" content="#fff8f1">
 </head>
 <body>
   <!-- 화면 1: 잠금 화면 (비밀번호 만들기 / 입력) -->
@@ -347,7 +406,7 @@ button,input,select,optgroup,textarea,::file-selector-button{font:inherit;font-f
   <!-- 창(모달)이 들어갈 자리 -->
   <div id="modalRoot"></div>
 
-  <script src="app.js?v=1.4"></script>
+  <script src="app.js?v=1.5"></script>
   <!-- 빠른 메뉴 공용 파일: 앱서랍에서는 '방금 쓰던 앱으로 돌아가기' 알약 + 카드 '여는 중…' 표시 -->
   <script src="drawer-button.js" defer></script>
 </body>

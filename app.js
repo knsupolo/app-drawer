@@ -4,6 +4,7 @@
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
  * v1.3(2026-12-29): 폴더·즐겨찾기를 아이폰처럼 아이콘+이름만, 폴더 오른쪽 위 별로 즐겨찾기, 상하 여백 줄임.
+ * v1.5(2026-12-29): 디자인 시안 D '파스텔 동글이' (동그란 아이콘, 폴더마다 다른 파스텔 색, 보라 포인트). 기능·저장 배치는 그대로.
  * v1.4(2026-12-29): 빠르게 열기(기억해 둔 목록으로 먼저 그리고 뒤에서 새로 받기), 꾹 누르기 메뉴(앱 정보·설정·홈 화면 고정 / 폴더 이름 바꾸기),
  *                   '즐겨찾기' 이름을 '홈 화면 고정'으로.
  * v1.2(2026-12-28): 폴더. 새 폴더를 만들고 앱을 끌어다 넣기 / 꾹 눌러 '폴더로 옮기기'. 폴더는 시트에 저장(서버 Folders.gs).
@@ -384,7 +385,8 @@ function renderLock(mode, message) {
 // 앱 카드 아이콘 칸
 function iconTile(app, cls = 'card-icon') {
   const color = /^#[0-9a-f]{6}$/i.test(app.color) ? app.color : CONFIG.COLORS[0];
-  return `<div class="${cls}" style="background:${color}" aria-hidden="true">${escapeHtml(app.icon || '📦')}</div>`;
+  // v1.5: --c = 앱 색 (파스텔 동글이 디자인이 이 색을 연하게 섞어 씀, 안 되는 기기는 진한 색 그대로)
+  return `<div class="${cls}" style="background:${color};--c:${color}" aria-hidden="true">${escapeHtml(app.icon || '📦')}</div>`;
 }
 
 function badges(app) {
@@ -988,12 +990,14 @@ function mergeOrder(fullIds, newSubset) {
 function folderTileHtml(folder, shownApps, inFav) {
   const inside = appsInFolder(folder.id);
   const peek = inside.slice(0, 4);
+  // v1.5: 폴더마다 다른 파스텔 색 (폴더 순서대로 6가지 색을 돌려 씀)
+  const tone = Math.max(0, sortedFolders().findIndex(f => f.id === folder.id)) % 6;
   const icon = peek.length
-    ? `<div class="tile-icon folder-icon" aria-hidden="true">${peek.map(a => {
+    ? `<div class="tile-icon folder-icon" data-tone="${tone}" aria-hidden="true">${peek.map(a => {
         const c = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : CONFIG.COLORS[0];
         return `<span style="background:${c}">${escapeHtml(a.icon || '📦')}</span>`;
       }).join('')}</div>`
-    : `<div class="tile-icon folder-icon empty" aria-hidden="true">📁</div>`;
+    : `<div class="tile-icon folder-icon empty" data-tone="${tone}" aria-hidden="true">📁</div>`;
   const n = shownApps ? shownApps.length : inside.length;
   const fav = !!folder.favorite;
   return `<article class="tile ftile" data-press-folder="${escapeHtml(folder.id)}"${inFav ? '' : ` data-drag-folder="${escapeHtml(folder.id)}"`} data-drop-folder="${escapeHtml(folder.id)}">
