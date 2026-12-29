@@ -4,6 +4,7 @@
  * 5단계: 불러오는 중 화면, 다른 기기 변경 자동 반영, 연결 끊김 안내.
  * v1.1(2026-12-02): 세부 분류 추가. 대분류 탭을 누르면 그 아래에 세부 분류 칩이 나온다.
  * v1.3(2026-12-29): 폴더·즐겨찾기를 아이폰처럼 아이콘+이름만, 폴더 오른쪽 위 별로 즐겨찾기, 상하 여백 줄임.
+ * v1.6(2026-12-30): 설정 → 화면 디자인에서 4가지(파스텔 동글이 기본·맑은 유리·나무 서랍·별밤 서랍) 고르기, 기기에 저장.
  * v1.5(2026-12-29): 디자인 시안 D '파스텔 동글이' (동그란 아이콘, 폴더마다 다른 파스텔 색, 보라 포인트). 기능·저장 배치는 그대로.
  * v1.4(2026-12-29): 빠르게 열기(기억해 둔 목록으로 먼저 그리고 뒤에서 새로 받기), 꾹 누르기 메뉴(앱 정보·설정·홈 화면 고정 / 폴더 이름 바꾸기),
  *                   '즐겨찾기' 이름을 '홈 화면 고정'으로.
@@ -1537,5 +1538,66 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'newFolderForm') handleFolderForm(e);
   else if (e.target.id === 'pickForm') handlePickForm(e);
 });
+
+
+/** ===== v1.6 화면 디자인 고르기 (설정 → 화면 디자인) =====
+ *  4가지 중 하나를 고르면 html 태그에 data-look(a·b·c·d)을 붙이고, 그 값은 이 기기에만 저장(localStorage).
+ *  index.html의 '화면 디자인' CSS 묶음이 그 값에 맞춰 색·아이콘·폴더 모양·글꼴을 통째로 바꿈.
+ *  앱 목록·폴더·홈 화면 고정·잠금은 전혀 건드리지 않음. */
+const LOOK_KEY = 'appdrawer_look';
+const LOOKS = [
+  { k: 'd', name: '파스텔 동글이', ro: '로', note: '동그란 아이콘, 폴더마다 다른 색 (기본)', meta: '#fff8f1', bg: '#fff8f1', ink: '#2b2440',
+    ico: c => `border-radius:50%;background:${c}33;border:2px solid ${c}66` },
+  { k: 'a', name: '맑은 유리', ro: '로', note: '흰 바탕에 초록, 아이폰처럼 깔끔하게', meta: '#f6f7f9', bg: '#f6f7f9', ink: '#111827',
+    ico: c => `border-radius:9px;background:${c}` },
+  { k: 'b', name: '나무 서랍', ro: '으로', note: '크림·나무색, 손잡이 달린 서랍 폴더', meta: '#f3e7d3', bg: '#f3e7d3', ink: '#3b2612',
+    ico: c => `border-radius:8px;background:${c};border:2px solid #fffaf0;box-shadow:0 2px 0 #c9ad86` },
+  { k: 'c', name: '별밤 서랍', ro: '으로', note: '어두운 남색에 별빛, 밤에 눈이 편해요', meta: '#0e1430', bg: '#0e1430', ink: '#eef1ff',
+    ico: c => `border-radius:11px;background:${c};box-shadow:0 0 10px ${c}aa` }
+];
+function currentLook() {
+  const v = getSetting(LOOK_KEY);
+  return LOOKS.some(l => l.k === v) ? v : 'd';
+}
+function applyLook(k) {
+  const look = LOOKS.find(l => l.k === k) || LOOKS[0];
+  document.documentElement.setAttribute('data-look', look.k);
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', look.meta);
+}
+function lookPickerHtml() {
+  const cur = currentLook();
+  const sample = ['#0b6e5f', '#ec4899', '#2563eb'];
+  return `<section id="lookPicker" class="flex flex-col gap-2" style="margin-bottom:1.25rem">
+    <h3 style="font-weight:700">화면 디자인</h3>
+    <p class="muted" style="font-size:.85rem">고르면 바로 바뀌어요. 이 기기에만 저장돼요.</p>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem">
+      ${LOOKS.map(l => `<button type="button" data-look-pick="${l.k}" aria-pressed="${l.k === cur}"
+          style="display:flex;flex-direction:column;align-items:flex-start;gap:.45rem;padding:.65rem;border-radius:14px;border:2px solid ${l.k === cur ? 'var(--accent)' : 'var(--line)'};background:${l.bg};color:${l.ink};text-align:left;cursor:pointer;min-height:44px">
+          <span aria-hidden="true" style="display:flex;gap:6px">${sample.map(c => `<span style="width:26px;height:26px;display:block;${l.ico(c)}"></span>`).join('')}</span>
+          <span style="font-weight:700;font-size:.95rem">${l.name}${l.k === cur ? ' ✓' : ''}</span>
+          <span style="font-size:.75rem;line-height:1.35;opacity:.85">${l.note}</span>
+        </button>`).join('')}
+    </div>
+  </section>`;
+}
+function addLookPicker() {
+  const head = document.querySelector('#modalRoot .sheet-head');
+  if (!head || document.getElementById('lookPicker')) return;
+  head.insertAdjacentHTML('afterend', lookPickerHtml());
+}
+$('btnSettings').addEventListener('click', addLookPicker);   // 설정 창이 열린 뒤 맨 위에 '화면 디자인' 칸을 붙임
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-look-pick]');
+  if (!b) return;
+  const k = b.dataset.lookPick;
+  setSetting(LOOK_KEY, k);
+  applyLook(k);
+  const box = document.getElementById('lookPicker');
+  if (box) box.outerHTML = lookPickerHtml();
+  const look = LOOKS.find(l => l.k === k);
+  showToast(`화면 디자인을 '${look.name}'${look.ro} 바꿨어요.`);
+});
+applyLook(currentLook());
 
 boot();
