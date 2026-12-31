@@ -20,7 +20,7 @@
    - 받은 앱은 아래 큰 틀(iframe) 안에서 원래 모습 그대로 돌아감. 앱 기록도 원래처럼 이 기기에 저장.
    ===================================================================== */
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0;height:100%;overscroll-behavior:none}
 body{font:16px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:#2f6b4f;color:#16243d}
 #appFrame{position:fixed;inset:0;width:100%;height:100%;border:0;display:none;background:#fff}
 .lock{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -103,6 +103,8 @@ function showApp(html, version) {
   const f = $('appFrame');
   f.srcdoc = html; shownVersion = version || '';
   f.style.display = 'block'; $('screen').style.display = 'none';
+  // v1.1: 앱을 보여 줄 땐 바깥 화면이 출렁이지 않게 고정 (아래 메뉴가 같이 올라오던 문제)
+  document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden';
   setTimeout(() => { try { f.focus(); } catch (e) { /* 무시 */ } }, 300);
 }
 function readCache() { try { return JSON.parse(ls.get(CONFIG.CACHE_KEY) || 'null'); } catch (e) { return null; } }
@@ -111,6 +113,7 @@ function readCache() { try { return JSON.parse(ls.get(CONFIG.CACHE_KEY) || 'null
 function lockAgain(message) {
   token = ''; ls.del(CONFIG.TOKEN_KEY); ss.del(CONFIG.TOKEN_KEY); ls.del(CONFIG.CACHE_KEY);
   $('appFrame').style.display = 'none'; $('appFrame').srcdoc = ''; $('screen').style.display = 'flex';
+  document.documentElement.style.overflow = ''; document.body.style.overflow = '';
   start(message);
 }
 
