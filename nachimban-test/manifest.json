@@ -1,0 +1,20 @@
+{
+  "name": "2028 내 입시 나침반",
+  "short_name": "입시나침반",
+  "description": "내 성적은 내 폰에만! 2028학년도 대입 준비 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1C1917",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./assets/characters/stopi.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

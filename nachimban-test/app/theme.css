@@ -1,0 +1,583 @@
+/* 2028 내 입시 나침반 — 공통 토큰 스타일 (theme.css)
+ * 모든 색·모서리·글꼴은 data-theme CSS 변수만 사용합니다.
+ * 외부 CDN 없이 로컬 시스템 글꼴로 즉시 렌더링하고 추후 /assets/fonts/ 파일을 연결합니다.
+ */
+
+:root,
+[data-theme="track"] {
+  --bg: #FFFFFF;
+  --surface: #F5F5F4;
+  --soft: #FFEDD5;
+  --line: #E7E5E4;
+  --text: #1C1917;
+  --muted: #57534E;
+  --primary: #EA580C;
+  --primary-text: #C2410C; /* 흰 바탕 위 주황 글자 대비 4.5:1 이상 */
+  --on-primary: #1C1917;   /* 주황(#EA580C) 위 먹색(#1C1917) 고정 */
+  --hero-bg: #1C1917;
+  --hero-text: #FFFFFF;
+  --hero-sub: #FDBA74;
+  --radius: 6px;
+  --font-head: 'Black Han Sans', system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --v-safe: #15803D;
+  --v-fit: #1D4ED8;
+  --v-reach: #7E22CE;
+  --v-ink: #FFFFFF;
+  --tab-bg: #1C1917;
+  --tab-on: #FDBA74;
+  --tab-off: #D6D3D1;
+  --base-size: 16px;
+}
+
+[data-theme="blue"] {
+  --bg: #F4F7FB;
+  --surface: #FFFFFF;
+  --soft: #DBEAFE;
+  --line: #E2E8F0;
+  --text: #0F172A;
+  --muted: #475569;
+  --primary: #1E3A8A;
+  --primary-text: #1E3A8A;
+  --on-primary: #FFFFFF;
+  --hero-bg: #1E3A8A;
+  --hero-text: #FFFFFF;
+  --hero-sub: #BFDBFE;
+  --radius: 20px;
+  --font-head: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --v-safe: #15803D;
+  --v-fit: #1D4ED8;
+  --v-reach: #7E22CE;
+  --v-ink: #FFFFFF;
+  --tab-bg: #FFFFFF;
+  --tab-on: #1D4ED8;
+  --tab-off: #475569;
+}
+
+[data-theme="night"] {
+  --bg: #0B1220;
+  --surface: #131C2E;
+  --soft: #22304A;
+  --line: #22304A;
+  --text: #E2E8F0;
+  --muted: #94A3B8;
+  --primary: #5EEAD4;
+  --primary-text: #5EEAD4;
+  --on-primary: #0B1220;
+  --hero-bg: #131C2E;
+  --hero-text: #F8FAFC;
+  --hero-sub: #5EEAD4;
+  --radius: 22px;
+  --font-head: 'IBM Plex Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'IBM Plex Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --v-safe: #4ADE80;
+  --v-fit: #60A5FA;
+  --v-reach: #C084FC;
+  --v-ink: #0B1220;
+  --tab-bg: #131C2E;
+  --tab-on: #5EEAD4;
+  --tab-off: #CBD5E1;
+}
+
+[data-theme="soft"] {
+  --bg: #FAF8FF;
+  --surface: #FFFFFF;
+  --soft: #FFE4D6;
+  --line: #DDD6FE;
+  --text: #2E1065;
+  --muted: #5B21B6;
+  --primary: #6D28D9;
+  --primary-text: #6D28D9;
+  --on-primary: #FFFFFF;
+  --hero-bg: #FFE4D6;
+  --hero-text: #2E1065;
+  --hero-sub: #7C2D12;
+  --radius: 28px;
+  --font-head: 'Jua', system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Gowun Dodum', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --v-safe: #BBF7D0;
+  --v-fit: #BFDBFE;
+  --v-reach: #E9D5FF;
+  --v-ink: #2E1065;
+  --tab-bg: #FFFFFF;
+  --tab-on: #6D28D9;
+  --tab-off: #5B21B6;
+}
+
+[data-font-size="small"] { --base-size: 15px; }
+[data-font-size="normal"] { --base-size: 16px; }
+[data-font-size="large"] { --base-size: 18px; }
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--base-size);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 카톡/인앱 브라우저 안내 배너 */
+.inapp-banner {
+  background: var(--soft);
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.inapp-banner strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+/* 앱 레이아웃 */
+.app-shell {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.icon-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.main-content {
+  flex: 1;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.notice-bar {
+  background: var(--soft);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-size: 0.9rem;
+}
+
+/* 히어로 카드 */
+.hero-card {
+  background: var(--hero-bg);
+  color: var(--hero-text);
+  border-radius: var(--radius);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hero-eyebrow {
+  color: var(--hero-sub);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.hero-dday {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 2.3rem;
+  line-height: 1.1;
+}
+
+.hero-meta {
+  font-size: 0.92rem;
+  opacity: 0.92;
+}
+
+/* 캐릭터 말풍선 */
+.mascot-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.mascot-row img {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.mascot-speech {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mascot-name {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+/* 공통 카드 */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.card-foot {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 0;
+}
+
+/* 배지 & 판정 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.badge-verdict-safe {
+  background: var(--v-safe);
+  color: var(--v-ink);
+  border-color: transparent;
+}
+
+.badge-verdict-fit {
+  background: var(--v-fit);
+  color: var(--v-ink);
+  border-color: transparent;
+}
+
+.badge-verdict-reach {
+  background: var(--v-reach);
+  color: var(--v-ink);
+  border-color: transparent;
+}
+
+/* 버튼 */
+.btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-row > .btn {
+  flex: 1 1 120px;
+}
+
+.text-accent {
+  color: var(--primary-text);
+  font-weight: 700;
+}
+
+/* 입력 폼 */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.field input,
+.field select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* 테마 선택 그리드 */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  min-height: 92px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.theme-card[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--soft);
+}
+
+.theme-card img {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.theme-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+/* 하단 탭 5개 */
+.tab-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: var(--tab-bg);
+  border-top: 1px solid var(--line);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: center;
+}
+
+.tab-bar-inner {
+  width: 100%;
+  max-width: 720px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.tab-btn {
+  min-height: 52px;
+  border: none;
+  background: transparent;
+  color: var(--tab-off);
+  border-radius: var(--radius);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 2px;
+}
+
+.tab-btn[aria-current="page"] {
+  color: var(--tab-on);
+  font-weight: 800;
+}
+
+.tab-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+/* 오버레이 (온보딩 / 비밀번호 확인 / 2단계 삭제) */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(11, 18, 32, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal {
+  width: 100%;
+  max-width: 420px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal h2 {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 1.3rem;
+}
+
+/* 토스트 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--hero-bg);
+  color: var(--hero-text);
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  font-weight: 600;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+
+/* 태블릿/PC 반응형 여백 보정 */
+@media (min-width: 768px) {
+  .main-content {
+    padding: 24px 20px;
+  }
+  .theme-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.divider-note {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.preview-result {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

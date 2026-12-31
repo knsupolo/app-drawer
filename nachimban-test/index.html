@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko" data-theme="track" data-font-size="normal">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1C1917" />
+    <title>2028 내 입시 나침반</title>
+    <link rel="manifest" href="./manifest.json" />
+    <script>
+      // FOUC 방지: 첫 렌더링 전에 저장된 테마·글자 크기를 즉시 적용
+      (function () {
+        try {
+          var raw = localStorage.getItem('dpa.settings');
+          var s = raw ? JSON.parse(raw) : {};
+          var allowed = ['track', 'blue', 'night', 'soft'];
+          var t = allowed.indexOf(s.theme) >= 0 ? s.theme : 'track';
+          var f = ['small', 'normal', 'large'].indexOf(s.fontSize) >= 0 ? s.fontSize : 'normal';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.setAttribute('data-font-size', f);
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'track');
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./app/theme.css" />
+  </head>
+  <body>
+    <!-- 카톡/인앱 브라우저 외부 열기 안내 배너 -->
+    <div id="inapp-banner" class="inapp-banner hidden" role="status">
+      <div>
+        <strong>Safari / Chrome으로 열어 주세요</strong>
+        <span>홈 화면에 추가해야 내 기록이 안전하게 유지돼요.</span>
+      </div>
+      <button id="btn-open-external" class="btn btn-primary" type="button">다른 브라우저로 열기</button>
+    </div>
+
+    <div class="app-shell">
+      <header class="app-header">
+        <h1 class="app-title">2028 내 입시 나침반</h1>
+        <button class="icon-btn" type="button" data-nav="settings" aria-label="설정 열기">⚙ 설정</button>
+      </header>
+
+      <main id="view-root" class="main-content" aria-live="polite"></main>
+    </div>
+
+    <!-- 하단 탭 5개 (기획안 v2 기준: 홈 · 내 성적 · 탐색 · 연습 · 사전) -->
+    <nav class="tab-bar" aria-label="주요 메뉴">
+      <div class="tab-bar-inner">
+        <button class="tab-btn" type="button" data-nav="home" data-route="home" aria-current="page">
+          <span class="tab-icon" aria-hidden="true">🏠</span>
+          <span>홈</span>
+        </button>
+        <button class="tab-btn" type="button" data-nav="grades" data-route="grades">
+          <span class="tab-icon" aria-hidden="true">📊</span>
+          <span>내 성적</span>
+        </button>
+        <button class="tab-btn" type="button" data-nav="explore" data-route="explore">
+          <span class="tab-icon" aria-hidden="true">🧭</span>
+          <span>탐색</span>
+        </button>
+        <button class="tab-btn" type="button" data-nav="practice" data-route="practice">
+          <span class="tab-icon" aria-hidden="true">🗂</span>
+          <span>연습</span>
+        </button>
+        <button class="tab-btn" type="button" data-nav="dict" data-route="dict">
+          <span class="tab-icon" aria-hidden="true">📖</span>
+          <span>사전</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- 첫 실행 온보딩 (1장) -->
+    <div id="onboarding-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+      <div class="modal">
+        <h2 id="onboarding-title">2028 내 입시 나침반에 어서 와!</h2>
+        <p class="muted">
+          • 성적과 녹음은 <strong>이 폰에만</strong> 저장돼요.<br />
+          • 대학·입결·실기 정보는 공식 자료 기반 <strong>참고용</strong>이에요.<br />
+          • 기기를 바꿀 때는 설정에서 백업 파일을 내려받아 옮기면 돼요.
+        </p>
+        <div class="btn-row">
+          <button id="onboarding-input-btn" class="btn btn-primary" type="button">바로 입력</button>
+          <button id="onboarding-browse-btn" class="btn" type="button">둘러보기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 앱 비밀번호 확인 -->
+    <div id="auth-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <form id="auth-form" class="modal">
+        <h2 id="auth-title">비밀번호 확인</h2>
+        <p id="auth-msg" class="muted">선생님께 받은 비밀번호를 입력해 주세요.</p>
+        <div class="field">
+          <label for="auth-input">앱 비밀번호</label>
+          <input id="auth-input" type="password" autocomplete="off" placeholder="비밀번호 입력" required />
+        </div>
+        <button id="auth-submit" class="btn btn-primary" type="submit">확인</button>
+        <p class="muted" style="font-size:0.82rem;">학교 와이파이에서 안 되면 LTE로 한 번 열어 주세요.</p>
+      </form>
+    </div>
+
+    <!-- 내 기록 모두 지우기 2단계 확인 -->
+    <div id="delete-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+      <div class="modal">
+        <h2 id="delete-title">1단계 확인</h2>
+        <p id="delete-body" class="muted"></p>
+        <div class="btn-row">
+          <button id="delete-cancel-btn" class="btn" type="button">취소</button>
+          <button id="delete-confirm-btn" class="btn btn-primary" type="button">다음 확인으로</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./app/core.js"></script>
+  </body>
+</html>
