@@ -179,7 +179,7 @@ const DEMO_DB = {
   passwordSet: false,
   password: '',
   apps: [
-    { name: '스키 시즌 정복', repoName: 'ski-season-2627', url: 'https://knsupolo.github.io/ski-season-2627', repoUrl: 'https://github.com/knsupolo/ski-season-2627', category: '개인', subCategory: '생활', description: '가족 스키 일정·지출·일기·시즌권 관리', icon: '⛷️', color: '#2563eb', tags: '스키, 가족', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '가족 비밀번호 잠금 적용', favorite: true, sortOrder: 1, lastOpenedAt: -2 },
+    { name: '스키 시즌 정복', repoName: 'ski-season-2627', url: 'https://knsupolo.github.io/ski-season-2627', repoUrl: 'https://github.com/knsupolo/ski-season-2627', category: '개인', subCategory: '생활', description: '가족 스키 일정·지출·일기·시즌권 관리', icon: '⛷️', color: '#2563eb', tags: '스키, 가족', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '비밀번호 잠금 적용', favorite: true, sortOrder: 1, lastOpenedAt: -2 },
     { name: '마인드로그', repoName: 'mindlog', url: 'https://knsupolo.github.io/mindlog', repoUrl: 'https://github.com/knsupolo/mindlog', category: '개인', subCategory: '생활', description: '사진과 키워드로 AI 일기 쓰기', icon: '📔', color: '#7c3aed', tags: '일기, AI', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: true, sortOrder: 2, lastOpenedAt: -26 },
     { name: '포토이스트 Pro', repoName: 'photobooth', url: 'https://knsupolo.github.io/photobooth', repoUrl: 'https://github.com/knsupolo/photobooth', category: '개인', subCategory: '포토', description: '아이패드 포토부스, 사진 QR 다운로드', icon: '📸', color: '#db2777', tags: '사진, 행사', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 3, lastOpenedAt: -200 },
     { name: '포토이스트 스튜디오', repoName: 'photoist-studio', url: 'https://knsupolo.github.io/photoist-studio', repoUrl: 'https://github.com/knsupolo/photoist-studio', category: '개인', subCategory: '포토', description: '포토 스튜디오·갤러리', icon: '🖼️', color: '#ea580c', tags: '사진', stage: '운영 중', securityStatus: '잠금 적용', madeWith: '제미나이', note: '', favorite: false, sortOrder: 4, lastOpenedAt: null },
@@ -353,7 +353,7 @@ function renderLock(mode, message) {
     body = `
       <form id="lockForm" class="flex flex-col gap-3" novalidate>
         <div class="field">
-          <label for="pw1">${isSetup ? '새 비밀번호' : '앱 여는 비밀번호'}</label>
+          <label for="pw1">${isSetup ? '새 비밀번호' : '비밀번호'}</label>
           <input id="pw1" class="input" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}" required>
           ${isSetup ? `<p class="hint">${CONFIG.MIN_PASSWORD}자 이상. 다른 곳에서 쓰지 않는 비밀번호로 정해 주세요.</p>` : ''}
         </div>
@@ -373,7 +373,7 @@ function renderLock(mode, message) {
       <h1 class="logo" style="font-size:2rem">앱서랍</h1>
       <p class="muted" style="margin:.4rem 0 1.25rem">${isSetup
         ? '처음 오셨네요. 앱서랍을 잠글 비밀번호를 직접 만들어 주세요.'
-        : '내가 만든 앱을 모아 둔 서랍입니다. 앱 여는 비밀번호를 넣어 주세요. 논술홈런·별정원 공부방과 같은 비밀번호예요.'}</p>
+        : '내가 만든 앱을 모아 둔 서랍입니다. 비밀번호를 넣어 주세요. 모든 가족 앱이 같은 비밀번호예요.'}</p>
       ${body}
       ${CONFIG.DEMO ? '<p class="demo-note" style="margin-top:1rem">체험 화면: 비밀번호는 이 화면에서만 쓰이고 저장되지 않습니다.</p>' : ''}
     </div>`;
@@ -638,8 +638,8 @@ function openSettings() {
   const remembered = !!getSetting(CONFIG.TOKEN_KEY);
   openModal(`${sheetHead('설정')}
     <div class="flex flex-col gap-2">
-      <h3 style="font-weight:700">앱 여는 비밀번호</h3>
-      <p class="muted">앱서랍은 논술홈런·별정원 공부방과 같은 앱 여는 비밀번호로 열려요. 바꿀 때는 논술홈런이나 별정원 공부방의 어른 메뉴에서 바꿔 주세요. <!-- 12-30 비밀번호 하나로 --></p>
+      <h3 style="font-weight:700">비밀번호</h3>
+      <p class="muted">앱서랍도 다른 가족 앱과 같은 비밀번호로 열려요. 바꿀 때는 논술홈런·챙김이·영단어 저금통의 부모 설정이나 별정원 공부방의 어른 메뉴에서 바꿔 주세요. 한 곳에서 바꾸면 모든 가족 앱이 같이 바뀌어요. <!-- 12-30 비밀번호 하나로 --></p>
     </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:1.25rem 0">
     <div class="flex flex-col gap-2">

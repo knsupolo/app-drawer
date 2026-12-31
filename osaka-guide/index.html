@@ -50,7 +50,7 @@ body{font:16px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR"
 /** ===== CONFIG ===== */
 const CONFIG = {
   APP: 'osaka',                    // 서버에서 이 앱을 부르는 이름표
-  GAS_URL: 'https://script.google.com/macros/s/AKfycbzctZ4rIchCJ72gkS3NUZJrEFgo7oE5Wvat1hlJ873sqM0wZwCf7-2TYLhejMrp7d918A/exec',   // 12-30 앱 여는 비밀번호 하나로: 가족앱 서버 (예전 잠금 서버 주소는 …HrmDu3lpZYwcEdRduF5SV99RhYpi)                          // ← 구글 스크립트 웹앱 주소(…/exec). 비밀값 아님(보안은 비밀번호가 지킴)
+  GAS_URL: 'https://script.google.com/macros/s/AKfycbzctZ4rIchCJ72gkS3NUZJrEFgo7oE5Wvat1hlJ873sqM0wZwCf7-2TYLhejMrp7d918A/exec',   // 12-30 비밀번호 하나로: 가족앱 서버 (예전 잠금 서버 주소는 …HrmDu3lpZYwcEdRduF5SV99RhYpi)                          // ← 구글 스크립트 웹앱 주소(…/exec). 비밀값 아님(보안은 비밀번호가 지킴)
   TOKEN_KEY: 'osaka_token',        // '이 기기 기억'을 켰을 때 입장권 보관 칸 (비밀번호 자체는 저장 안 함)
   CACHE_KEY: 'osaka_app_cache',    // 기억한 기기에서 빨리 열리도록 앱 내용을 담아 두는 칸
   MIN_PASSWORD: 4,
@@ -137,8 +137,8 @@ function renderLock(mode, message) {
     <form class="box" id="lockForm" autocomplete="off">
       <img src="icon-192.png" alt="">
       <h1>오사카 여행 가이드</h1>
-      <p>${setup ? '처음 한 번, 이 앱에서 쓸 비밀번호를 만들어요.' : '앱 여는 비밀번호를 넣고 들어가요. 논술홈런·별정원 공부방과 같은 비밀번호예요.'}</p>
-      <input type="password" id="pw1" placeholder="${setup ? '새 비밀번호 (' + CONFIG.MIN_PASSWORD + '자 이상)' : '앱 여는 비밀번호'}" autocomplete="${setup ? 'new-password' : 'current-password'}" required>
+      <p>${setup ? '처음 한 번, 이 앱에서 쓸 비밀번호를 만들어요.' : '비밀번호를 넣고 들어가요. 모든 가족 앱이 같은 비밀번호예요.'}</p>
+      <input type="password" id="pw1" placeholder="${setup ? '새 비밀번호 (' + CONFIG.MIN_PASSWORD + '자 이상)' : '비밀번호'}" autocomplete="${setup ? 'new-password' : 'current-password'}" required>
       ${setup ? '<input type="password" id="pw2" placeholder="한 번 더" autocomplete="new-password" required>' : ''}
       <label class="remember"><input type="checkbox" id="remember" checked>이 기기 기억하기</label>
       <button class="go" id="goBtn" type="submit">${setup ? '비밀번호 만들고 들어가기' : '들어가기'}</button>
